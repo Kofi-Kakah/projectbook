@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { useAuthStore } from '../stores/authStore'
 
 // Create axios instance
 const api = axios.create({
@@ -12,7 +13,7 @@ const api = axios.create({
 // Request interceptor - add auth token if available
 api.interceptors.request.use(
   (config) => {
-    const accessToken = localStorage.getItem('access_token')
+    const accessToken = useAuthStore.getState().accessToken
     if (accessToken) {
       config.headers.Authorization = `Bearer ${accessToken}`
     }
@@ -45,9 +46,7 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !originalRequest._retry) {
       // If it's a refresh token endpoint, don't try to refresh again
       if (originalRequest.url?.includes('/token/refresh/')) {
-        // Clear tokens and redirect to login
-        localStorage.removeItem('access_token')
-        localStorage.removeItem('refresh_token')
+        useAuthStore.getState().clearSession()
         window.location.href = '/login'
         return Promise.reject(error)
       }
@@ -69,7 +68,7 @@ api.interceptors.response.use(
 
       try {
         // Try to refresh the token
-        const refreshToken = localStorage.getItem('refresh_token')
+        const refreshToken = useAuthStore.getState().refreshToken
         if (!refreshToken) {
           throw new Error('No refresh token available')
         }
@@ -81,15 +80,14 @@ api.interceptors.response.use(
         )
 
         const { access } = response.data
-        localStorage.setItem('access_token', access)
+        useAuthStore.setState({ accessToken: access })
         api.defaults.headers.common.Authorization = `Bearer ${access}`
 
         processQueue(null, access)
         return api(originalRequest)
       } catch (refreshError) {
         processQueue(refreshError, null)
-        localStorage.removeItem('access_token')
-        localStorage.removeItem('refresh_token')
+        useAuthStore.getState().clearSession()
         window.location.href = '/login'
         return Promise.reject(refreshError)
       } finally {

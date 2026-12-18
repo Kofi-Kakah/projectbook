@@ -1,6 +1,7 @@
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { api } from '../../services/api'
+import api from '../../services/api'
+import { useAuthStore } from '../../stores/authStore'
 import {
   LayoutDashboard,
   Users,
@@ -19,6 +20,7 @@ import { useState } from 'react'
 function Layout() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const clearSession = useAuthStore((state) => state.clearSession)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -29,8 +31,7 @@ function Layout() {
     } catch (error) {
       console.error('Logout error:', error)
     } finally {
-      localStorage.removeItem('access_token')
-      localStorage.removeItem('refresh_token')
+      clearSession()
       queryClient.clear()
       navigate('/login')
     }
