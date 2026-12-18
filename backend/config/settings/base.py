@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     'django_celery_beat',
 
     # Local apps
+    'apps.core',
     'apps.accounts',
     'apps.organizations',
     'apps.invitations',
