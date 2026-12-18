@@ -14,6 +14,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@hookform/resolvers": "^7.0.22",
+    "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.8",
     "axios": "^1.22.0",
     "clsx": "^2.1.1",
@@ -25,6 +26,7 @@
     "react-hot-toast": "^2.6.1",
     "react-router-dom": "^7.18.8",
     "socket.io-client": "^4.8.4",
+    "tailwindcss": "^4.3.5",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },
