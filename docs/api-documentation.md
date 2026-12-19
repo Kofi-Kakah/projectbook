@@ -547,6 +547,42 @@ available.
 
 Returns project creation, update, archive, restore, and deletion activity.
 
+### List project members
+
+`GET /api/v1/projects/{project_id}/members/`
+
+Project members can list project members. Organization owners and admins
+can also access project members.
+
+### Add project member
+
+`POST /api/v1/projects/{project_id}/members/`
+
+```json
+{
+  "email": "member@example.com",
+  "role": "member"
+}
+```
+
+The user must already belong to the organization. Organization owners,
+admins, and project managers can add members.
+
+### Update or remove project member
+
+`PATCH /api/v1/projects/{project_id}/members/{user_id}/`
+
+```json
+{
+  "role": "guest"
+}
+```
+
+`DELETE /api/v1/projects/{project_id}/members/{user_id}/`
+
+The project manager cannot be removed or changed away from the
+`project_manager` role through these endpoints.
+
 ## Health check
 
 `GET /api/v1/health/`

@@ -59,3 +59,19 @@ export interface ProjectActivity {
   changes: Record<string, unknown>
   created_at: string
 }
+
+export type ProjectMemberRole =
+  | 'project_manager'
+  | 'member'
+  | 'guest'
+
+export interface ProjectMember {
+  id: string
+  project: string
+  user: string
+  user_email: string
+  username: string
+  role: ProjectMemberRole
+  created_at: string
+  updated_at: string
+}

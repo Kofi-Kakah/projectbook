@@ -4,6 +4,8 @@ import type {
   Project,
   ProjectActivity,
   ProjectCreatePayload,
+  ProjectMember,
+  ProjectMemberRole,
   ProjectUpdatePayload,
 } from '../types/project'
 
@@ -80,4 +82,49 @@ export async function listProjectActivities(
     results: ProjectActivity[]
   }>(`/projects/${projectId}/activities/`)
   return response.data.results
+}
+
+export async function listProjectMembers(
+  projectId: string,
+): Promise<ProjectMember[]> {
+  const response = await apiClient.get<{
+    results: ProjectMember[]
+  }>(`/projects/${projectId}/members/`)
+  return response.data.results
+}
+
+export async function addProjectMember(
+  projectId: string,
+  email: string,
+  role: ProjectMemberRole,
+): Promise<ProjectMember> {
+  await ensureCsrfToken()
+  const response = await apiClient.post<ProjectMember>(
+    `/projects/${projectId}/members/`,
+    { email, role },
+  )
+  return response.data
+}
+
+export async function updateProjectMemberRole(
+  projectId: string,
+  userId: string,
+  role: ProjectMemberRole,
+): Promise<ProjectMember> {
+  await ensureCsrfToken()
+  const response = await apiClient.patch<ProjectMember>(
+    `/projects/${projectId}/members/${userId}/`,
+    { role },
+  )
+  return response.data
+}
+
+export async function removeProjectMember(
+  projectId: string,
+  userId: string,
+): Promise<void> {
+  await ensureCsrfToken()
+  await apiClient.delete(
+    `/projects/${projectId}/members/${userId}/`,
+  )
 }

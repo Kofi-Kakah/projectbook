@@ -7,7 +7,7 @@ from rest_framework.test import APITestCase
 
 from apps.organizations.models import Organization, OrganizationMember
 
-from .models import Project, ProjectActivity
+from .models import Project, ProjectActivity, ProjectMember
 
 User = get_user_model()
 
@@ -60,6 +60,7 @@ class ProjectManagementAPITests(APITestCase):
                 'description': 'Redesign the public website',
                 'priority': Project.Priority.HIGH,
                 'deadline': str(date.today() + timedelta(days=30)),
+                'project_manager_id': str(self.owner.id),
             },
             format='json',
             **self.csrf_headers(),
@@ -77,6 +78,11 @@ class ProjectManagementAPITests(APITestCase):
         self.assertTrue(ProjectActivity.objects.filter(
             project=project,
             action='created',
+        ).exists())
+        self.assertTrue(ProjectMember.objects.filter(
+            project=project,
+            user=self.owner,
+            role=ProjectMember.Role.PROJECT_MANAGER,
         ).exists())
 
     def test_create_project_requires_organization_member(self):
@@ -293,3 +299,171 @@ class ProjectManagementAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['count'], 1)
         self.assertEqual(response.data['results'][0]['action'], 'created')
+
+
+class ProjectMembershipAPITests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.owner = User.objects.create_user(
+            email='owner@example.com',
+            username='owner',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        self.member = User.objects.create_user(
+            email='member@example.com',
+            username='member',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        self.organization = Organization.objects.create(
+            name='Product Team',
+            slug='product-team',
+            owner=self.owner,
+        )
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=self.owner,
+            role=OrganizationMember.Role.OWNER,
+        )
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=self.member,
+            role=OrganizationMember.Role.MEMBER,
+        )
+        self.project = Project.objects.create(
+            organization=self.organization,
+            name='Website Redesign',
+            key='WEBSITEREDESIGN',
+            created_by=self.owner,
+        )
+        self.client.force_authenticate(user=self.owner)
+
+    def csrf_headers(self):
+        response = self.client.get('/api/v1/auth/csrf/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return {
+            'HTTP_X_CSRFTOKEN': self.client.cookies['csrftoken'].value,
+        }
+
+    def test_owner_can_add_project_member(self):
+        response = self.client.post(
+            f'/api/v1/projects/{self.project.id}/members/',
+            {
+                'email': self.member.email,
+                'role': ProjectMember.Role.MEMBER,
+            },
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(ProjectMember.objects.filter(
+            project=self.project,
+            user=self.member,
+            role=ProjectMember.Role.MEMBER,
+        ).exists())
+
+    def test_project_member_can_retrieve_project(self):
+        ProjectMember.objects.create(
+            project=self.project,
+            user=self.member,
+            role=ProjectMember.Role.MEMBER,
+        )
+        self.client.force_authenticate(user=self.member)
+
+        response = self.client.get(
+            f'/api/v1/projects/{self.project.id}/'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_non_member_cannot_retrieve_project(self):
+        outsider = User.objects.create_user(
+            email='outsider@example.com',
+            username='outsider',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        self.client.force_authenticate(user=outsider)
+
+        response = self.client.get(
+            f'/api/v1/projects/{self.project.id}/'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_regular_organization_member_cannot_retrieve_project(self):
+        self.client.force_authenticate(user=self.member)
+
+        response = self.client.get(
+            f'/api/v1/projects/{self.project.id}/'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_regular_member_cannot_add_project_member(self):
+        ProjectMember.objects.create(
+            project=self.project,
+            user=self.member,
+            role=ProjectMember.Role.MEMBER,
+        )
+        another = User.objects.create_user(
+            email='another@example.com',
+            username='another',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=another,
+            role=OrganizationMember.Role.MEMBER,
+        )
+        self.client.force_authenticate(user=self.member)
+
+        response = self.client.post(
+            f'/api/v1/projects/{self.project.id}/members/',
+            {
+                'email': another.email,
+                'role': ProjectMember.Role.MEMBER,
+            },
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_owner_can_update_and_remove_project_member(self):
+        membership = ProjectMember.objects.create(
+            project=self.project,
+            user=self.member,
+            role=ProjectMember.Role.MEMBER,
+        )
+
+        response = self.client.patch(
+            (
+                f'/api/v1/projects/{self.project.id}/members/'
+                f'{self.member.id}/'
+            ),
+            {'role': ProjectMember.Role.GUEST},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        membership.refresh_from_db()
+        self.assertEqual(membership.role, ProjectMember.Role.GUEST)
+
+        response = self.client.delete(
+            (
+                f'/api/v1/projects/{self.project.id}/members/'
+                f'{self.member.id}/'
+            ),
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(ProjectMember.objects.filter(
+            project=self.project,
+            user=self.member,
+        ).exists())

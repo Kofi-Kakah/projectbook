@@ -111,3 +111,38 @@ class ProjectActivity(UUIDTimeStampedModel):
 
     class Meta:
         ordering = ('-created_at',)
+
+
+class ProjectMember(UUIDTimeStampedModel):
+    class Role(models.TextChoices):
+        PROJECT_MANAGER = 'project_manager', 'Project Manager'
+        MEMBER = 'member', 'Member'
+        GUEST = 'guest', 'Guest'
+
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name='members',
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='project_memberships',
+    )
+    role = models.CharField(
+        max_length=20,
+        choices=Role,
+        default=Role.MEMBER,
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=('project', 'user'),
+                name='unique_project_member',
+            ),
+        ]
+        ordering = ('project', 'created_at')
+
+    def __str__(self):
+        return f'{self.user.email} - {self.project.name}'

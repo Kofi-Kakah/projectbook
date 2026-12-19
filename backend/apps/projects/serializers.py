@@ -12,7 +12,7 @@ from apps.organizations.permissions import (
     require_member,
 )
 
-from .models import Project, ProjectActivity
+from .models import Project, ProjectActivity, ProjectMember
 from .permissions import require_project_management
 
 User = get_user_model()
@@ -203,6 +203,12 @@ class ProjectSerializer(serializers.ModelSerializer):
             key=candidate,
             created_by=self.context['request'].user,
         )
+        if project.project_manager:
+            ProjectMember.objects.create(
+                project=project,
+                user=project.project_manager,
+                role=ProjectMember.Role.PROJECT_MANAGER,
+            )
         ProjectActivity.objects.create(
             project=project,
             actor=self.context['request'].user,
@@ -212,6 +218,7 @@ class ProjectSerializer(serializers.ModelSerializer):
         return project
 
     def update(self, instance, validated_data):
+        old_project_manager_id = instance.project_manager_id
         old_values = {
             field: getattr(instance, field)
             for field in (
@@ -227,6 +234,21 @@ class ProjectSerializer(serializers.ModelSerializer):
         }
         with transaction.atomic():
             project = super().update(instance, validated_data)
+            if (
+                old_project_manager_id
+                and old_project_manager_id != project.project_manager_id
+            ):
+                ProjectMember.objects.filter(
+                    project=project,
+                    user_id=old_project_manager_id,
+                    role=ProjectMember.Role.PROJECT_MANAGER,
+                ).update(role=ProjectMember.Role.MEMBER)
+            if project.project_manager:
+                ProjectMember.objects.update_or_create(
+                    project=project,
+                    user=project.project_manager,
+                    defaults={'role': ProjectMember.Role.PROJECT_MANAGER},
+                )
             changes = {
                 field: {
                     'from': (

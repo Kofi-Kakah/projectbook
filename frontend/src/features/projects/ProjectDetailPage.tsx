@@ -8,13 +8,20 @@ import {
   deleteProject,
   getProject,
   listProjectActivities,
+  listProjectMembers,
   restoreProject,
+  addProjectMember,
+  removeProjectMember,
   updateProject,
+  updateProjectMemberRole,
 } from '../../services/projects'
+import { useAuthStore } from '../../stores/authStore'
 import type { OrganizationMember } from '../../types/organization'
 import type {
   Project,
   ProjectActivity,
+  ProjectMember,
+  ProjectMemberRole,
   ProjectPriority,
   ProjectStatus,
 } from '../../types/project'
@@ -39,10 +46,17 @@ function getErrorMessage(error: unknown): string {
 
 export function ProjectDetailPage() {
   const navigate = useNavigate()
+  const currentUser = useAuthStore((state) => state.user)
   const { organizationId, projectId } = useParams()
   const [project, setProject] = useState<Project | null>(null)
   const [activities, setActivities] = useState<ProjectActivity[]>([])
   const [members, setMembers] = useState<OrganizationMember[]>([])
+  const [projectMembers, setProjectMembers] = useState<
+    ProjectMember[]
+  >([])
+  const [memberEmail, setMemberEmail] = useState('')
+  const [memberRole, setMemberRole] =
+    useState<ProjectMemberRole>('member')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -57,12 +71,19 @@ export function ProjectDetailPage() {
       getProject(projectId),
       listProjectActivities(projectId),
       listOrganizationMembers(organizationId),
+      listProjectMembers(projectId),
     ])
-      .then(([projectResult, activitiesResult, membersResult]) => {
+      .then(([
+        projectResult,
+        activitiesResult,
+        membersResult,
+        projectMembersResult,
+      ]) => {
         if (active) {
           setProject(projectResult)
           setActivities(activitiesResult)
           setMembers(membersResult)
+          setProjectMembers(projectMembersResult)
         }
       })
       .catch((loadError) => {
@@ -75,6 +96,94 @@ export function ProjectDetailPage() {
       active = false
     }
   }, [organizationId, projectId])
+
+  const currentOrganizationMember = members.find(
+    (member) => member.user === currentUser?.id,
+  )
+  const currentProjectMember = projectMembers.find(
+    (member) => member.user === currentUser?.id,
+  )
+  const canManageProject =
+    currentOrganizationMember?.role === 'owner' ||
+    currentOrganizationMember?.role === 'admin' ||
+    currentOrganizationMember?.role === 'project_manager' ||
+    project?.project_manager === currentUser?.id ||
+    currentProjectMember?.role === 'project_manager'
+  const canManageMembers =
+    currentOrganizationMember?.role === 'owner' ||
+    currentOrganizationMember?.role === 'admin' ||
+    currentOrganizationMember?.role === 'project_manager' ||
+    project?.project_manager === currentUser?.id ||
+    currentProjectMember?.role === 'project_manager'
+
+  async function reloadProjectMembers() {
+    if (!projectId) {
+      return
+    }
+    setProjectMembers(await listProjectMembers(projectId))
+  }
+
+  async function onAddMember(event: React.FormEvent) {
+    event.preventDefault()
+    if (!projectId || !memberEmail) {
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    setSuccess('')
+    try {
+      await addProjectMember(projectId, memberEmail, memberRole)
+      setMemberEmail('')
+      setSuccess('Project member added.')
+      await reloadProjectMembers()
+    } catch (addError) {
+      setError(getErrorMessage(addError))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function onMemberRole(
+    member: ProjectMember,
+    role: ProjectMemberRole,
+  ) {
+    if (!projectId) {
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    setSuccess('')
+    try {
+      await updateProjectMemberRole(projectId, member.user, role)
+      setSuccess(`${member.username}'s project role updated.`)
+      await reloadProjectMembers()
+    } catch (updateError) {
+      setError(getErrorMessage(updateError))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function onRemoveMember(member: ProjectMember) {
+    if (
+      !projectId ||
+      !window.confirm(`Remove ${member.username} from this project?`)
+    ) {
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    setSuccess('')
+    try {
+      await removeProjectMember(projectId, member.user)
+      setSuccess(`${member.username} removed from project.`)
+      await reloadProjectMembers()
+    } catch (removeError) {
+      setError(getErrorMessage(removeError))
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   async function saveChanges(
     changes: {
@@ -188,7 +297,7 @@ export function ProjectDetailPage() {
           id="project-status"
           className="input"
           value={project.status}
-          disabled={submitting}
+          disabled={submitting || !canManageProject}
           onChange={(event) =>
             void saveChanges({
               status: event.target.value as ProjectStatus,
@@ -209,7 +318,7 @@ export function ProjectDetailPage() {
           id="project-priority"
           className="input"
           value={project.priority}
-          disabled={submitting}
+          disabled={submitting || !canManageProject}
           onChange={(event) =>
             void saveChanges({
               priority: event.target.value as ProjectPriority,
@@ -234,6 +343,7 @@ export function ProjectDetailPage() {
           value={project.progress_percentage}
           disabled={
             submitting ||
+            !canManageProject ||
             project.status === 'completed' ||
             project.status === 'planning' ||
             project.status === 'cancelled'
@@ -252,7 +362,7 @@ export function ProjectDetailPage() {
           id="project-manager"
           className="input"
           value={project.project_manager ?? ''}
-          disabled={submitting}
+          disabled={submitting || !canManageProject}
           onChange={(event) =>
             void saveChanges({
               project_manager_id: event.target.value || null,
@@ -272,7 +382,7 @@ export function ProjectDetailPage() {
             <button
               className="btn btn-secondary"
               type="button"
-              disabled={submitting}
+              disabled={submitting || !canManageProject}
               onClick={() => void onRestore()}
             >
               Restore
@@ -281,7 +391,7 @@ export function ProjectDetailPage() {
             <button
               className="btn btn-secondary"
               type="button"
-              disabled={submitting}
+              disabled={submitting || !canManageProject}
               onClick={() => void onArchive()}
             >
               Archive
@@ -290,11 +400,94 @@ export function ProjectDetailPage() {
           <button
             className="btn btn-danger"
             type="button"
-            disabled={submitting}
+            disabled={submitting || !canManageProject}
             onClick={() => void onDelete()}
           >
             Delete
           </button>
+        </div>
+
+        <h2>Project members</h2>
+        {canManageMembers && (
+          <form className="member-add-form" onSubmit={onAddMember}>
+            <label className="label" htmlFor="project-member-email">
+              Organization member email
+            </label>
+            <input
+              id="project-member-email"
+              className="input"
+              type="email"
+              value={memberEmail}
+              onChange={(event) => setMemberEmail(event.target.value)}
+            />
+            <label className="label" htmlFor="project-member-role">
+              Project role
+            </label>
+            <select
+              id="project-member-role"
+              className="input"
+              value={memberRole}
+              onChange={(event) =>
+                setMemberRole(
+                  event.target.value as ProjectMemberRole,
+                )
+              }
+            >
+              <option value="project_manager">Project Manager</option>
+              <option value="member">Member</option>
+              <option value="guest">Guest</option>
+            </select>
+            <button
+              className="btn btn-primary auth-submit"
+              type="submit"
+              disabled={submitting}
+            >
+              Add project member
+            </button>
+          </form>
+        )}
+
+        <div className="member-list">
+          {projectMembers.map((member) => (
+            <article className="member-row" key={member.id}>
+              <div>
+                <strong>{member.username}</strong>
+                <span>{member.user_email}</span>
+              </div>
+              {canManageMembers &&
+              member.user !== project.project_manager ? (
+                <div className="member-actions">
+                  <select
+                    className="input"
+                    value={member.role}
+                    disabled={submitting}
+                    onChange={(event) =>
+                      void onMemberRole(
+                        member,
+                        event.target.value as ProjectMemberRole,
+                      )
+                    }
+                  >
+                    <option value="project_manager">
+                      Project Manager
+                    </option>
+                    <option value="member">Member</option>
+                    <option value="guest">Guest</option>
+                  </select>
+                  <button
+                    className="btn btn-danger"
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void onRemoveMember(member)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <span className="member-role">{member.role}</span>
+              )}
+            </article>
+          ))}
         </div>
 
         <h2>Activity</h2>
