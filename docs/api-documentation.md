@@ -483,6 +483,70 @@ acceptance creates or updates the organization membership.
 The authenticated user's email must match the invitation. Invalid, expired,
 used, revoked, or mismatched invitation tokens return `400 Bad Request`.
 
+## Projects
+
+Project endpoints require organization membership. Create, update,
+archive, restore, and delete operations require owner, admin, or project
+manager organization roles.
+
+### List projects
+
+`GET /api/v1/projects/?organization_id={organization_id}`
+
+Returns projects in the specified organization.
+
+### Create project
+
+`POST /api/v1/projects/`
+
+Request:
+
+```json
+{
+  "organization_id": "organization-uuid",
+  "name": "Website Redesign",
+  "key": "WEB",
+  "description": "Redesign the public website",
+  "status": "planning",
+  "priority": "high",
+  "start_date": "2026-01-01",
+  "deadline": "2026-03-31",
+  "project_manager_id": "member-user-uuid"
+}
+```
+
+The project key is optional and generated from the name when omitted.
+Duplicate keys receive a numeric suffix within the organization.
+
+### Retrieve or update project
+
+`GET /api/v1/projects/{project_id}/`
+
+`PATCH /api/v1/projects/{project_id}/`
+
+Updates may include name, description, status, priority, dates,
+project_manager_id, and progress_percentage. Completed projects always
+have 100% progress. Planning and cancelled projects always have 0%.
+
+### Archive and restore
+
+`POST /api/v1/projects/{project_id}/archive/`
+
+`POST /api/v1/projects/{project_id}/restore/`
+
+### Delete project
+
+`DELETE /api/v1/projects/{project_id}/`
+
+Deletion is soft: the project is hidden and its activity history remains
+available.
+
+### Project activity
+
+`GET /api/v1/projects/{project_id}/activities/`
+
+Returns project creation, update, archive, restore, and deletion activity.
+
 ## Health check
 
 `GET /api/v1/health/`

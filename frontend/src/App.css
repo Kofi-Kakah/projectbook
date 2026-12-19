@@ -150,6 +150,22 @@
   font-weight: 700;
 }
 
+.project-grid {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.project-row {
+  width: 100%;
+}
+
+.project-actions {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
 .auth-kicker {
   color: var(--color-primary);
   font-size: 0.875rem;

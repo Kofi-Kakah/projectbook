@@ -274,6 +274,16 @@ export function OrganizationSettingsPage() {
           <button
             type="button"
             className="auth-link"
+            onClick={() =>
+              navigate(`/organizations/${organizationId}/projects`)
+            }
+          >
+            View projects
+          </button>
+          {' '}
+          <button
+            type="button"
+            className="auth-link"
             onClick={() => navigate('/')}
           >
             Back to workspace

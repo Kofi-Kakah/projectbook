@@ -17,4 +17,5 @@ urlpatterns = [
     path('organizations/', include('apps.organizations.urls')),
     path('auth/csrf/', csrf_cookie, name='csrf-cookie'),
     path('invitations/', include('apps.invitations.urls')),
+    path('projects/', include('apps.projects.urls')),
 ]
