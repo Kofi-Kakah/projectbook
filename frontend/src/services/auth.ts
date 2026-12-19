@@ -5,6 +5,10 @@ import type {
   RegisterPayload,
 } from '../types/auth'
 
+export async function ensureCsrfToken(): Promise<void> {
+  await apiClient.get('/auth/csrf/')
+}
+
 export async function register(
   payload: RegisterPayload,
 ): Promise<AuthSession> {
@@ -21,4 +25,8 @@ export async function login(payload: LoginPayload): Promise<AuthSession> {
     payload,
   )
   return response.data
+}
+
+export async function logout(): Promise<void> {
+  await apiClient.post('/auth/logout/', {})
 }

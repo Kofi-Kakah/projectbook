@@ -6,6 +6,7 @@ import {
 } from 'react-router-dom'
 
 import { AuthPage } from './features/auth/AuthPage'
+import { logout } from './services/auth'
 import { useAuthStore } from './stores/authStore'
 import './App.css'
 
@@ -17,6 +18,14 @@ function AuthenticatedHome() {
     return <Navigate to="/login" replace />
   }
 
+  async function handleLogout() {
+    try {
+      await logout()
+    } finally {
+      clearSession()
+    }
+  }
+
   return (
     <main className="auth-shell">
       <section className="auth-card glass-panel">
@@ -26,9 +35,9 @@ function AuthenticatedHome() {
         <button
           className="btn btn-secondary"
           type="button"
-          onClick={clearSession}
+          onClick={handleLogout}
         >
-          Clear session
+          Sign out
         </button>
       </section>
     </main>

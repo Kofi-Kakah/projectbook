@@ -1,9 +1,61 @@
+from datetime import timedelta
+from functools import wraps
+
+from django.conf import settings
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_protect
 from rest_framework.generics import CreateAPIView
 from rest_framework.permissions import AllowAny
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.views import TokenViewBase
 
-from .serializers import LoginSerializer, RegisterSerializer
+from .serializers import (
+    CookieTokenRefreshSerializer,
+    LoginSerializer,
+    LogoutSerializer,
+    RegisterSerializer,
+)
+
+
+def enforce_csrf(view_method):
+    decorated_method = method_decorator(csrf_protect)(view_method)
+
+    @wraps(view_method)
+    def wrapper(self, request, *args, **kwargs):
+        request._dont_enforce_csrf_checks = False
+        return decorated_method(self, request, *args, **kwargs)
+
+    return wrapper
+
+
+def set_refresh_cookie(response, refresh):
+    jwt_settings = settings.SIMPLE_JWT
+    cookie_name = jwt_settings['AUTH_COOKIE'] or 'refresh_token'
+    lifetime = jwt_settings['REFRESH_TOKEN_LIFETIME']
+    max_age = int(lifetime.total_seconds()) if isinstance(
+        lifetime,
+        timedelta,
+    ) else None
+    response.set_cookie(
+        cookie_name,
+        refresh,
+        max_age=max_age,
+        httponly=jwt_settings['AUTH_COOKIE_HTTP_ONLY'],
+        secure=jwt_settings['AUTH_COOKIE_SECURE'],
+        samesite=jwt_settings['AUTH_COOKIE_SAMESITE'],
+        domain=jwt_settings['AUTH_COOKIE_DOMAIN'],
+        path=jwt_settings['AUTH_COOKIE_PATH'],
+    )
+
+
+def clear_refresh_cookie(response):
+    jwt_settings = settings.SIMPLE_JWT
+    cookie_name = jwt_settings['AUTH_COOKIE'] or 'refresh_token'
+    response.delete_cookie(
+        cookie_name,
+        domain=jwt_settings['AUTH_COOKIE_DOMAIN'],
+        path=jwt_settings['AUTH_COOKIE_PATH'],
+    )
 
 
 class RegisterView(CreateAPIView):
@@ -13,6 +65,11 @@ class RegisterView(CreateAPIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'auth'
 
+    def create(self, request, *args, **kwargs):
+        response = super().create(request, *args, **kwargs)
+        set_refresh_cookie(response, response.data['refresh'])
+        return response
+
 
 class LoginView(TokenViewBase):
     authentication_classes = []
@@ -20,3 +77,36 @@ class LoginView(TokenViewBase):
     serializer_class = LoginSerializer
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'auth'
+
+    def post(self, request, *args, **kwargs):
+        response = super().post(request, *args, **kwargs)
+        set_refresh_cookie(response, response.data['refresh'])
+        return response
+
+
+class RefreshView(TokenViewBase):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    serializer_class = CookieTokenRefreshSerializer
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth'
+
+    @enforce_csrf
+    def post(self, request, *args, **kwargs):
+        response = super().post(request, *args, **kwargs)
+        set_refresh_cookie(response, response.data['refresh'])
+        return response
+
+
+class LogoutView(TokenViewBase):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    serializer_class = LogoutSerializer
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth'
+
+    @enforce_csrf
+    def post(self, request, *args, **kwargs):
+        response = super().post(request, *args, **kwargs)
+        clear_refresh_cookie(response)
+        return response

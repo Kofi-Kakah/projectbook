@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form'
 import { useNavigate } from 'react-router-dom'
 import { z } from 'zod'
 
-import { login, register } from '../../services/auth'
+import { ensureCsrfToken, login, register } from '../../services/auth'
 import { useAuthStore } from '../../stores/authStore'
 
 const loginSchema = z.object({
@@ -228,11 +228,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     setSubmitting(true)
 
     try {
+      await ensureCsrfToken()
       const session = isRegister
         ? await register(values as RegisterValues)
         : await login(values as LoginValues)
 
-      setSession(session.access, session.refresh, session.user)
+      setSession(session.access, session.user)
       navigate('/', { replace: true })
     } catch (error) {
       setServerError(getErrorMessage(error))

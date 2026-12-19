@@ -5,7 +5,7 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APITestCase
-
+from rest_framework_simplejwt.tokens import RefreshToken
 
 User = get_user_model()
 
@@ -132,3 +132,84 @@ class AuthenticationAPITests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_refresh_rotates_cookie_and_blacklists_old_token(self):
+        user = User.objects.create_user(
+            email='member@example.com',
+            username='member',
+            password='Strong-test-password-123',
+        )
+        refresh = str(RefreshToken.for_user(user))
+        csrf_response = self.client.get('/api/v1/auth/csrf/')
+        self.assertEqual(csrf_response.status_code, status.HTTP_200_OK)
+        self.client.cookies['refresh_token'] = refresh
+
+        response = self.client.post(
+            '/api/v1/auth/token/refresh/',
+            {},
+            format='json',
+            HTTP_X_CSRFTOKEN=self.client.cookies['csrftoken'].value,
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('access', response.data)
+        self.assertIn('refresh', response.data)
+        self.assertNotEqual(response.data['refresh'], refresh)
+        self.assertIn('refresh_token=', response.cookies['refresh_token'].output())
+
+        old_response = self.client.post(
+            '/api/v1/auth/token/refresh/',
+            {'refresh': refresh},
+            format='json',
+            HTTP_X_CSRFTOKEN=self.client.cookies['csrftoken'].value,
+        )
+        self.assertEqual(old_response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_refresh_rejects_missing_csrf_token(self):
+        user = User.objects.create_user(
+            email='member@example.com',
+            username='member',
+            password='Strong-test-password-123',
+        )
+        refresh = str(RefreshToken.for_user(user))
+        self.client.cookies['refresh_token'] = refresh
+
+        response = self.client.post(
+            '/api/v1/auth/token/refresh/',
+            {},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_logout_blacklists_cookie_and_clears_cookie(self):
+        user = User.objects.create_user(
+            email='member@example.com',
+            username='member',
+            password='Strong-test-password-123',
+        )
+        refresh = str(RefreshToken.for_user(user))
+        csrf_response = self.client.get('/api/v1/auth/csrf/')
+        self.assertEqual(csrf_response.status_code, status.HTTP_200_OK)
+        self.client.cookies['refresh_token'] = refresh
+
+        response = self.client.post(
+            '/api/v1/auth/logout/',
+            {},
+            format='json',
+            HTTP_X_CSRFTOKEN=self.client.cookies['csrftoken'].value,
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.cookies['refresh_token']['max-age'], 0)
+
+        refresh_response = self.client.post(
+            '/api/v1/auth/token/refresh/',
+            {'refresh': refresh},
+            format='json',
+            HTTP_X_CSRFTOKEN=self.client.cookies['csrftoken'].value,
+        )
+        self.assertEqual(
+            refresh_response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
