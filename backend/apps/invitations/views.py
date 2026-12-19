@@ -1,3 +1,122 @@
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.generics import ListAPIView
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
-# Create your views here.
+from apps.organizations.permissions import (
+    get_organization_or_404,
+    require_management,
+    require_member,
+)
+
+from .models import OrganizationInvitation
+from .serializers import (
+    InvitationAcceptSerializer,
+    InvitationRejectSerializer,
+    OrganizationInvitationCreateSerializer,
+    OrganizationInvitationSerializer,
+)
+
+
+class OrganizationInvitationListCreateView(ListAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_organization(self):
+        organization = get_organization_or_404(
+            self.kwargs['organization_id']
+        )
+        actor = require_member(organization, self.request.user)
+        require_management(actor)
+        return organization
+
+    def get_queryset(self):
+        organization = self.get_organization()
+        return OrganizationInvitation.objects.filter(
+            organization=organization,
+        ).select_related('invited_by')
+
+    def post(self, request, *args, **kwargs):
+        organization = self.get_organization()
+        serializer = OrganizationInvitationCreateSerializer(
+            data=request.data,
+            context={
+                'request': request,
+                'organization': organization,
+            },
+        )
+        serializer.is_valid(raise_exception=True)
+        invitation = serializer.save()
+        return Response(
+            OrganizationInvitationSerializer(
+                invitation,
+                context={'request': request},
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class OrganizationInvitationRevokeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, organization_id, invitation_id):
+        organization = get_organization_or_404(organization_id)
+        actor = require_member(organization, request.user)
+        require_management(actor)
+        invitation = get_object_or_404(
+            OrganizationInvitation,
+            organization=organization,
+            pk=invitation_id,
+            status=OrganizationInvitation.Status.PENDING,
+        )
+        invitation.status = OrganizationInvitation.Status.REVOKED
+        invitation.revoked_at = timezone.now()
+        invitation.save(update_fields=[
+            'status',
+            'revoked_at',
+            'updated_at',
+        ])
+        return Response(
+            OrganizationInvitationSerializer(
+                invitation,
+                context={'request': request},
+            ).data
+        )
+
+
+class InvitationAcceptView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = InvitationAcceptSerializer(
+            data=request.data,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        invitation = serializer.save()
+        return Response(
+            OrganizationInvitationSerializer(
+                invitation,
+                context={'request': request},
+            ).data
+        )
+
+
+class InvitationRejectView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = InvitationRejectSerializer(
+            data=request.data,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        invitation = serializer.save()
+        return Response(
+            OrganizationInvitationSerializer(
+                invitation,
+                context={'request': request},
+            ).data
+        )

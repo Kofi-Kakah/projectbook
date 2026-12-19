@@ -30,3 +30,18 @@ export interface OrganizationMember {
   created_at: string
   updated_at: string
 }
+
+export interface OrganizationInvitation {
+  id: string
+  organization: string
+  invited_by: string
+  email: string
+  role: OrganizationRole
+  status: 'pending' | 'accepted' | 'rejected' | 'revoked'
+  expires_at: string
+  accepted_at: string | null
+  rejected_at: string | null
+  revoked_at: string | null
+  created_at: string
+  updated_at: string
+}

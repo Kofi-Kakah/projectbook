@@ -11,6 +11,7 @@ import type {
   ProfileUpdatePayload,
   RegisterPayload,
 } from '../types/auth'
+import type { OrganizationInvitation } from '../types/organization'
 
 export async function ensureCsrfToken(): Promise<void> {
   await apiClient.get('/auth/csrf/')
@@ -67,6 +68,28 @@ export async function confirmPasswordReset(
   const response = await apiClient.post<PasswordResetResponse>(
     '/auth/password/reset/confirm/',
     payload,
+  )
+  return response.data
+}
+
+export async function acceptInvitation(
+  token: string,
+): Promise<OrganizationInvitation> {
+  await ensureCsrfToken()
+  const response = await apiClient.post<OrganizationInvitation>(
+    '/invitations/accept/',
+    { token },
+  )
+  return response.data
+}
+
+export async function rejectInvitation(
+  token: string,
+): Promise<OrganizationInvitation> {
+  await ensureCsrfToken()
+  const response = await apiClient.post<OrganizationInvitation>(
+    '/invitations/reject/',
+    { token },
   )
   return response.data
 }

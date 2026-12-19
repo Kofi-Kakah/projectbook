@@ -4,6 +4,7 @@ import type {
   Organization,
   OrganizationCreatePayload,
   OrganizationMember,
+  OrganizationInvitation,
   OrganizationRole,
 } from '../types/organization'
 
@@ -71,6 +72,39 @@ export async function transferOrganizationOwnership(
   const response = await apiClient.post<OrganizationMember>(
     `/organizations/${organizationId}/transfer-ownership/`,
     { user_id: userId },
+  )
+  return response.data
+}
+
+export async function listOrganizationInvitations(
+  organizationId: string,
+): Promise<OrganizationInvitation[]> {
+  const response = await apiClient.get<{
+    results: OrganizationInvitation[]
+  }>(`/organizations/${organizationId}/invitations/`)
+  return response.data.results
+}
+
+export async function createOrganizationInvitation(
+  organizationId: string,
+  email: string,
+  role: OrganizationRole,
+): Promise<OrganizationInvitation> {
+  await ensureCsrfToken()
+  const response = await apiClient.post<OrganizationInvitation>(
+    `/organizations/${organizationId}/invitations/`,
+    { email, role },
+  )
+  return response.data
+}
+
+export async function revokeOrganizationInvitation(
+  organizationId: string,
+  invitationId: string,
+): Promise<OrganizationInvitation> {
+  await ensureCsrfToken()
+  const response = await apiClient.post<OrganizationInvitation>(
+    `/organizations/${organizationId}/invitations/${invitationId}/revoke/`,
   )
   return response.data
 }

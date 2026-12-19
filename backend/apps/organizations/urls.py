@@ -1,5 +1,10 @@
 from django.urls import path
 
+from apps.invitations.views import (
+    OrganizationInvitationListCreateView,
+    OrganizationInvitationRevokeView,
+)
+
 from .views import (
     OrganizationCreateView,
     OrganizationMemberDetailView,
@@ -23,5 +28,15 @@ urlpatterns = [
         '<uuid:organization_id>/transfer-ownership/',
         OrganizationOwnershipTransferView.as_view(),
         name='organization-transfer-ownership',
+    ),
+    path(
+        '<uuid:organization_id>/invitations/',
+        OrganizationInvitationListCreateView.as_view(),
+        name='organization-invitations',
+    ),
+    path(
+        '<uuid:organization_id>/invitations/<uuid:invitation_id>/revoke/',
+        OrganizationInvitationRevokeView.as_view(),
+        name='organization-invitation-revoke',
     ),
 ]

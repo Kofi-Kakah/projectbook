@@ -4,14 +4,18 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import {
   addOrganizationMember,
+  createOrganizationInvitation,
+  listOrganizationInvitations,
   listOrganizationMembers,
   removeOrganizationMember,
   transferOrganizationOwnership,
   updateOrganizationMemberRole,
+  revokeOrganizationInvitation,
 } from '../../services/organizations'
 import { useAuthStore } from '../../stores/authStore'
 import type {
   OrganizationMember,
+  OrganizationInvitation,
   OrganizationRole,
 } from '../../types/organization'
 
@@ -54,8 +58,14 @@ export function OrganizationMembersPage() {
   const { organizationId } = useParams()
   const currentUser = useAuthStore((state) => state.user)
   const [members, setMembers] = useState<OrganizationMember[]>([])
+  const [invitations, setInvitations] = useState<
+    OrganizationInvitation[]
+  >([])
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<OrganizationRole>('member')
+  const [invitationEmail, setInvitationEmail] = useState('')
+  const [invitationRole, setInvitationRole] =
+    useState<OrganizationRole>('member')
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -76,6 +86,21 @@ export function OrganizationMembersPage() {
       setError(getErrorMessage(loadError))
     } finally {
       setLoading(false)
+    }
+  }, [organizationId])
+
+  const loadInvitations = useCallback(async () => {
+    if (!organizationId) {
+      return
+    }
+    try {
+      const result = await listOrganizationInvitations(organizationId)
+      setInvitations(result)
+    } catch (loadError) {
+      if (!axios.isAxiosError(loadError) ||
+        loadError.response?.status !== 403) {
+        setError(getErrorMessage(loadError))
+      }
     }
   }, [organizationId])
 
@@ -100,10 +125,26 @@ export function OrganizationMembersPage() {
         }
       })
 
+    listOrganizationInvitations(organizationId)
+      .then((result) => {
+        if (active) {
+          setInvitations(result)
+        }
+      })
+      .catch((loadError) => {
+        if (
+          active &&
+          (!axios.isAxiosError(loadError) ||
+            loadError.response?.status !== 403)
+        ) {
+          setError(getErrorMessage(loadError))
+        }
+      })
+
     return () => {
       active = false
     }
-  }, [organizationId])
+  }, [organizationId, loadInvitations])
 
   const currentMembership = members.find(
     (member) => member.user === currentUser?.id,
@@ -118,6 +159,7 @@ export function OrganizationMembersPage() {
     if (!organizationId || !email) {
       return
     }
+
     setSubmitting(true)
     setError('')
     setSuccess('')
@@ -126,6 +168,54 @@ export function OrganizationMembersPage() {
       setEmail('')
       setSuccess('Organization member added.')
       await loadMembers()
+    } catch (submitError) {
+      setError(getErrorMessage(submitError))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function onInvite(event: React.FormEvent) {
+    event.preventDefault()
+    if (!organizationId || !invitationEmail) {
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    setSuccess('')
+    try {
+      await createOrganizationInvitation(
+        organizationId,
+        invitationEmail,
+        invitationRole,
+      )
+      setInvitationEmail('')
+      setSuccess('Invitation sent.')
+      await loadInvitations()
+    } catch (submitError) {
+      setError(getErrorMessage(submitError))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function onRevoke(invitation: OrganizationInvitation) {
+    if (
+      !organizationId ||
+      !window.confirm(`Revoke invitation for ${invitation.email}?`)
+    ) {
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    setSuccess('')
+    try {
+      await revokeOrganizationInvitation(
+        organizationId,
+        invitation.id,
+      )
+      setSuccess(`Invitation for ${invitation.email} revoked.`)
+      await loadInvitations()
     } catch (submitError) {
       setError(getErrorMessage(submitError))
     } finally {
@@ -258,6 +348,77 @@ export function OrganizationMembersPage() {
               Add member
             </button>
           </form>
+        )}
+
+        {canManage && (
+          <>
+            <h2>Invite by email</h2>
+            <form className="member-add-form" onSubmit={onInvite}>
+              <label className="label" htmlFor="invitation-email">
+                Invitee email
+              </label>
+              <input
+                id="invitation-email"
+                className="input"
+                type="email"
+                value={invitationEmail}
+                onChange={(event) =>
+                  setInvitationEmail(event.target.value)
+                }
+              />
+              <label className="label" htmlFor="invitation-role">
+                Role
+              </label>
+              <select
+                id="invitation-role"
+                className="input"
+                value={invitationRole}
+                onChange={(event) =>
+                  setInvitationRole(
+                    event.target.value as OrganizationRole,
+                  )
+                }
+              >
+                {assignableRoles.map((option) => (
+                  <option key={option} value={option}>
+                    {roleLabels[option]}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="btn btn-primary auth-submit"
+                type="submit"
+                disabled={submitting}
+              >
+                Send invitation
+              </button>
+            </form>
+
+            <h2>Pending invitations</h2>
+            <div className="member-list">
+              {invitations
+                .filter((invitation) => invitation.status === 'pending')
+                .map((invitation) => (
+                  <article
+                    className="member-row"
+                    key={invitation.id}
+                  >
+                    <div>
+                      <strong>{invitation.email}</strong>
+                      <span>{roleLabels[invitation.role]}</span>
+                    </div>
+                    <button
+                      className="btn btn-danger"
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void onRevoke(invitation)}
+                    >
+                      Revoke
+                    </button>
+                  </article>
+                ))}
+            </div>
+          </>
         )}
 
         {loading ? (

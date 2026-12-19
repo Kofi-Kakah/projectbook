@@ -384,6 +384,62 @@ Only the current owner can transfer ownership. The target must already be an
 organization member. The previous owner becomes an admin and the target
 becomes the owner.
 
+## Organization invitations
+
+### Create invitation
+
+`POST /api/v1/organizations/{organization_id}/invitations/`
+
+Only organization owners and admins can create invitations.
+
+```json
+{
+  "email": "invitee@example.com",
+  "role": "member"
+}
+```
+
+Success response: `201 Created`. A random invitation token is stored as a
+SHA-256 hash and the raw token is sent by email.
+
+### List invitations
+
+`GET /api/v1/organizations/{organization_id}/invitations/`
+
+Only organization owners and admins can list invitations.
+
+### Revoke invitation
+
+`POST /api/v1/organizations/{organization_id}/invitations/{invitation_id}/revoke/`
+
+Only organization owners and admins can revoke pending invitations.
+
+### Accept invitation
+
+`POST /api/v1/invitations/accept/`
+
+```json
+{
+  "token": "raw-invitation-token"
+}
+```
+
+The authenticated user's email must match the invitation. Successful
+acceptance creates or updates the organization membership.
+
+### Reject invitation
+
+`POST /api/v1/invitations/reject/`
+
+```json
+{
+  "token": "raw-invitation-token"
+}
+```
+
+The authenticated user's email must match the invitation. Invalid, expired,
+used, revoked, or mismatched invitation tokens return `400 Bad Request`.
+
 ## Health check
 
 `GET /api/v1/health/`
