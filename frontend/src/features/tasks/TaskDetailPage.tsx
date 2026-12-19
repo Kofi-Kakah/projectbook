@@ -3,14 +3,20 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import {
+  addTaskAssignee,
   deleteTask,
   getTask,
   listTaskActivities,
+  listTaskAssignees,
+  removeTaskAssignee,
   updateTask,
 } from '../../services/tasks'
+import { listProjectMembers } from '../../services/projects'
+import type { ProjectMember } from '../../types/project'
 import type {
   Task,
   TaskActivity,
+  TaskAssignee,
   TaskPriority,
   TaskStatus,
 } from '../../types/project'
@@ -38,23 +44,37 @@ export function TaskDetailPage() {
   const { organizationId, projectId, taskId } = useParams()
   const [task, setTask] = useState<Task | null>(null)
   const [activities, setActivities] = useState<TaskActivity[]>([])
+  const [assignees, setAssignees] = useState<TaskAssignee[]>([])
+  const [projectMembers, setProjectMembers] = useState<
+    ProjectMember[]
+  >([])
+  const [selectedAssignee, setSelectedAssignee] = useState('')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
     let active = true
-    if (!taskId) {
+    if (!taskId || !projectId) {
       return
     }
     Promise.all([
       getTask(taskId),
       listTaskActivities(taskId),
+      listTaskAssignees(taskId),
+      listProjectMembers(projectId),
     ])
-      .then(([taskResult, activitiesResult]) => {
+      .then(([
+        taskResult,
+        activitiesResult,
+        assigneesResult,
+        projectMembersResult,
+      ]) => {
         if (active) {
           setTask(taskResult)
           setActivities(activitiesResult)
+          setAssignees(assigneesResult)
+          setProjectMembers(projectMembersResult)
         }
       })
       .catch((loadError) => {
@@ -65,7 +85,56 @@ export function TaskDetailPage() {
     return () => {
       active = false
     }
-  }, [taskId])
+  }, [projectId, taskId])
+
+  async function reloadAssignees() {
+    if (!taskId) {
+      return
+    }
+    setAssignees(await listTaskAssignees(taskId))
+  }
+
+  async function onAddAssignee() {
+    if (!taskId || !selectedAssignee) {
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    setSuccess('')
+    try {
+      await addTaskAssignee(taskId, selectedAssignee)
+      setSelectedAssignee('')
+      setSuccess('Task assignee added.')
+      await reloadAssignees()
+      setActivities(await listTaskActivities(taskId))
+    } catch (assignError) {
+      setError(getErrorMessage(assignError))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function onRemoveAssignee(assignee: TaskAssignee) {
+    if (
+      !taskId ||
+      !window.confirm(`Remove ${assignee.username} from this task?`)
+    ) {
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    setSuccess('')
+    try {
+      await removeTaskAssignee(taskId, assignee.user)
+      setSuccess(`${assignee.username} removed from task.`)
+      await reloadAssignees()
+      setActivities(await listTaskActivities(taskId))
+    } catch (removeError) {
+      setError(getErrorMessage(removeError))
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   async function saveChanges(changes: {
     status?: TaskStatus
@@ -169,6 +238,59 @@ export function TaskDetailPage() {
         <p className="auth-subtitle">
           Labels: {task.labels.join(', ') || 'None'}
         </p>
+
+        <h2>Assignees</h2>
+        <label className="label" htmlFor="task-assignee">
+          Project member
+        </label>
+        <select
+          id="task-assignee"
+          className="input"
+          value={selectedAssignee}
+          disabled={submitting}
+          onChange={(event) => setSelectedAssignee(event.target.value)}
+        >
+          <option value="">Choose a project member</option>
+          {projectMembers
+            .filter(
+              (member) =>
+                !assignees.some(
+                  (assignee) => assignee.user === member.user,
+                ),
+            )
+            .map((member) => (
+              <option key={member.id} value={member.user}>
+                {member.username} ({member.role})
+              </option>
+            ))}
+        </select>
+        <button
+          className="btn btn-primary auth-submit"
+          type="button"
+          disabled={submitting || !selectedAssignee}
+          onClick={() => void onAddAssignee()}
+        >
+          Add assignee
+        </button>
+
+        <div className="member-list">
+          {assignees.map((assignee) => (
+            <article className="member-row" key={assignee.id}>
+              <div>
+                <strong>{assignee.username}</strong>
+                <span>{assignee.user_email}</span>
+              </div>
+              <button
+                className="btn btn-danger"
+                type="button"
+                disabled={submitting}
+                onClick={() => void onRemoveAssignee(assignee)}
+              >
+                Remove
+              </button>
+            </article>
+          ))}
+        </div>
 
         <button
           className="btn btn-danger auth-submit"

@@ -8,7 +8,7 @@ from rest_framework.test import APITestCase
 from apps.organizations.models import Organization, OrganizationMember
 from apps.projects.models import Project, ProjectMember
 
-from .models import Task, TaskActivity
+from .models import Task, TaskActivity, TaskAssignee
 
 User = get_user_model()
 
@@ -240,3 +240,82 @@ class TaskManagementAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['count'], 1)
         self.assertEqual(response.data['results'][0]['action'], 'created')
+
+    def test_add_and_remove_task_assignee(self):
+        task = Task.objects.create(
+            project=self.project,
+            title='Design homepage',
+            key='WEB-1',
+            created_by=self.owner,
+        )
+
+        response = self.client.post(
+            f'/api/v1/tasks/{task.id}/assignees/',
+            {'user_id': str(self.member.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['user'], str(self.member.id))
+        self.assertTrue(TaskAssignee.objects.filter(
+            task=task,
+            user=self.member,
+        ).exists())
+
+        remove_response = self.client.delete(
+            (
+                f'/api/v1/tasks/{task.id}/assignees/'
+                f'{self.member.id}/'
+            ),
+            **self.csrf_headers(),
+        )
+        self.assertEqual(
+            remove_response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+        self.assertFalse(TaskAssignee.objects.filter(
+            task=task,
+            user=self.member,
+        ).exists())
+
+    def test_assignee_must_be_project_member(self):
+        task = Task.objects.create(
+            project=self.project,
+            title='Design homepage',
+            key='WEB-1',
+            created_by=self.owner,
+        )
+        outsider = User.objects.create_user(
+            email='outsider@example.com',
+            username='outsider',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+
+        response = self.client.post(
+            f'/api/v1/tasks/{task.id}/assignees/',
+            {'user_id': str(outsider.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_regular_project_member_cannot_assign_task(self):
+        task = Task.objects.create(
+            project=self.project,
+            title='Design homepage',
+            key='WEB-1',
+            created_by=self.owner,
+        )
+        self.client.force_authenticate(user=self.member)
+
+        response = self.client.post(
+            f'/api/v1/tasks/{task.id}/assignees/',
+            {'user_id': str(self.member.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

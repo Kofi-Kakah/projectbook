@@ -117,6 +117,17 @@ export interface TaskActivity {
   created_at: string
 }
 
+export interface TaskAssignee {
+  id: string
+  task: string
+  user: string
+  user_email: string
+  username: string
+  assigned_by: string | null
+  created_at: string
+  updated_at: string
+}
+
 export type ProjectMemberRole =
   | 'project_manager'
   | 'member'

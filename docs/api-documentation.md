@@ -643,6 +643,32 @@ Deletion is soft and preserves activity history.
 
 Returns task creation, update, and deletion activity.
 
+### List task assignees
+
+`GET /api/v1/tasks/{task_id}/assignees/`
+
+Project members can list task assignees.
+
+### Add task assignee
+
+`POST /api/v1/tasks/{task_id}/assignees/`
+
+```json
+{
+  "user_id": "project-member-user-uuid"
+}
+```
+
+Only task managers can assign users. The user must already belong to the
+project. Duplicate assignments return `400 Bad Request`.
+
+### Remove task assignee
+
+`DELETE /api/v1/tasks/{task_id}/assignees/{user_id}/`
+
+Only task managers can remove assignees. Assignment changes are recorded
+in task activity.
+
 ## Health check
 
 `GET /api/v1/health/`

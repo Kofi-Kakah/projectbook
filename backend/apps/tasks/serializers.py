@@ -1,5 +1,6 @@
 from datetime import date
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework import serializers
 
@@ -10,7 +11,9 @@ from apps.projects.permissions import (
     require_project_management,
 )
 
-from .models import Task, TaskActivity
+from .models import Task, TaskActivity, TaskAssignee
+
+User = get_user_model()
 
 
 class TaskActivitySerializer(serializers.ModelSerializer):
@@ -26,6 +29,65 @@ class TaskActivitySerializer(serializers.ModelSerializer):
             'created_at',
         )
         read_only_fields = fields
+
+
+class TaskAssigneeSerializer(serializers.ModelSerializer):
+    user = serializers.UUIDField(source='user_id', read_only=True)
+    user_email = serializers.EmailField(source='user.email', read_only=True)
+    username = serializers.CharField(source='user.username', read_only=True)
+    assigned_by = serializers.UUIDField(
+        source='assigned_by_id',
+        read_only=True,
+    )
+
+    class Meta:
+        model = TaskAssignee
+        fields = (
+            'id',
+            'task',
+            'user',
+            'user_email',
+            'username',
+            'assigned_by',
+            'created_at',
+            'updated_at',
+        )
+        read_only_fields = fields
+
+
+class TaskAssigneeCreateSerializer(serializers.Serializer):
+    user_id = serializers.UUIDField()
+
+    def validate_user_id(self, value):
+        task = self.context['task']
+        user = User.objects.filter(pk=value, is_active=True).first()
+        if not user:
+            raise serializers.ValidationError('User does not exist.')
+        if not task.project.members.filter(user=user).exists():
+            raise serializers.ValidationError(
+                'Task assignees must be project members.'
+            )
+        if TaskAssignee.objects.filter(task=task, user=user).exists():
+            raise serializers.ValidationError(
+                'This user is already assigned to the task.'
+            )
+        self._user = user
+        return value
+
+    def create(self, validated_data):
+        with transaction.atomic():
+            assignee = TaskAssignee.objects.create(
+                task=self.context['task'],
+                user=self._user,
+                assigned_by=self.context['request'].user,
+            )
+            TaskActivity.objects.create(
+                task=self.context['task'],
+                actor=self.context['request'].user,
+                action='assignee_added',
+                changes={'user_id': str(assignee.user_id)},
+            )
+        return assignee
 
 
 class TaskSerializer(serializers.ModelSerializer):

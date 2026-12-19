@@ -3,6 +3,7 @@ import { ensureCsrfToken } from './auth'
 import type {
   Task,
   TaskActivity,
+  TaskAssignee,
   TaskCreatePayload,
   TaskUpdatePayload,
 } from '../types/project'
@@ -64,4 +65,35 @@ export async function listTaskActivities(
     results: TaskActivity[]
   }>(`/tasks/${taskId}/activities/`)
   return response.data.results
+}
+
+export async function listTaskAssignees(
+  taskId: string,
+): Promise<TaskAssignee[]> {
+  const response = await apiClient.get<{
+    results: TaskAssignee[]
+  }>(`/tasks/${taskId}/assignees/`)
+  return response.data.results
+}
+
+export async function addTaskAssignee(
+  taskId: string,
+  userId: string,
+): Promise<TaskAssignee> {
+  await ensureCsrfToken()
+  const response = await apiClient.post<TaskAssignee>(
+    `/tasks/${taskId}/assignees/`,
+    { user_id: userId },
+  )
+  return response.data
+}
+
+export async function removeTaskAssignee(
+  taskId: string,
+  userId: string,
+): Promise<void> {
+  await ensureCsrfToken()
+  await apiClient.delete(
+    `/tasks/${taskId}/assignees/${userId}/`,
+  )
 }

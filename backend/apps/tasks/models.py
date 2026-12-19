@@ -92,3 +92,35 @@ class TaskActivity(UUIDTimeStampedModel):
 
     class Meta:
         ordering = ('-created_at',)
+
+
+class TaskAssignee(UUIDTimeStampedModel):
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name='assignees',
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='task_assignments',
+    )
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='task_assignments_made',
+        blank=True,
+        null=True,
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=('task', 'user'),
+                name='unique_task_assignee',
+            ),
+        ]
+        ordering = ('task', 'created_at')
+
+    def __str__(self):
+        return f'{self.user.email} - {self.task.key}'
