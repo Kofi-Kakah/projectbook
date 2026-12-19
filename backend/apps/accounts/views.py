@@ -5,18 +5,22 @@ from django.conf import settings
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from rest_framework.generics import CreateAPIView
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenViewBase
 
 from .serializers import (
+    AccountDeletionSerializer,
     CookieTokenRefreshSerializer,
     LoginSerializer,
     LogoutSerializer,
+    PasswordChangeSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
+    ProfilePictureSerializer,
+    ProfileSerializer,
     RegisterSerializer,
     UserSerializer,
     VerifyEmailSerializer,
@@ -136,6 +140,74 @@ class VerifyEmailView(APIView):
             'message': 'Email verified successfully.',
             'user': UserSerializer(user).data,
         })
+
+
+class UserProfileView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @enforce_csrf
+    def patch(self, request):
+        serializer = ProfileSerializer(
+            request.user,
+            data=request.data,
+            partial=True,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(UserSerializer(
+            request.user,
+            context={'request': request},
+        ).data)
+
+    def get(self, request):
+        return Response(UserSerializer(
+            request.user,
+            context={'request': request},
+        ).data)
+
+    @enforce_csrf
+    def delete(self, request):
+        serializer = AccountDeletionSerializer(
+            data=request.data,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        result = serializer.save()
+        return Response(result, status=204)
+
+
+class ProfilePictureView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @enforce_csrf
+    def patch(self, request):
+        serializer = ProfilePictureSerializer(
+            request.user,
+            data=request.data,
+            partial=True,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(UserSerializer(
+            request.user,
+            context={'request': request},
+        ).data)
+
+
+class PasswordChangeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @enforce_csrf
+    def post(self, request):
+        serializer = PasswordChangeSerializer(
+            data=request.data,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        result = serializer.save()
+        return Response(result)
 
 
 class PasswordResetRequestView(APIView):

@@ -86,6 +86,26 @@
   font-size: 0.875rem;
 }
 
+.settings-shell {
+  place-items: start center;
+}
+
+.settings-card {
+  width: min(100%, 620px);
+}
+
+.settings-card h2 {
+  margin-top: 2rem;
+}
+
+.profile-picture {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--radius-full);
+  object-fit: cover;
+  border: 2px solid var(--glass-border-hover);
+}
+
 .auth-kicker {
   color: var(--color-primary);
   font-size: 0.875rem;

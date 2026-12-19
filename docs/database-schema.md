@@ -54,10 +54,12 @@ domain models.
 | `username` | String | Unique, required for Django's user manager |
 | `email_verified` | Boolean | Defaults to `false`; set after successful verification |
 | `email_verified_at` | DateTime | Nullable timestamp set when verification succeeds |
+| `profile_picture` | Image | Nullable local media image stored under `profile-pictures/` |
 | `created_at` | DateTime | Set automatically on insertion |
 | `updated_at` | DateTime | Updated automatically on every save |
 
 The model extends Django's `AbstractUser` and retains Django's password,
 permissions, staff, active, and date joined fields. Email verification uses
 a signed, time-limited token that contains the user UUID and email address;
-the token is not persisted in the database.
+the token is not persisted in the database. Profile-picture replacement and
+account deletion remove the old image file.

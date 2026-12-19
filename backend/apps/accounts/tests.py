@@ -1,13 +1,16 @@
 import uuid
+from io import BytesIO
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
+from PIL import Image
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .email_verification import create_verification_token
@@ -387,3 +390,116 @@ class AuthenticationAPITests(APITestCase):
             refresh_response.status_code,
             status.HTTP_401_UNAUTHORIZED,
         )
+
+
+class AccountSettingsAPITests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(
+            email='member@example.com',
+            username='member',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def csrf_headers(self):
+        response = self.client.get('/api/v1/auth/csrf/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return {
+            'HTTP_X_CSRFTOKEN': self.client.cookies['csrftoken'].value,
+        }
+
+    def test_get_and_update_profile(self):
+        response = self.client.get('/api/v1/users/me/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['email'], 'member@example.com')
+
+        response = self.client.patch(
+            '/api/v1/users/me/',
+            {
+                'username': 'updated-member',
+                'first_name': 'Updated',
+                'last_name': 'Member',
+            },
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['username'], 'updated-member')
+        self.assertEqual(response.data['first_name'], 'Updated')
+
+    def test_upload_profile_picture(self):
+        image_data = BytesIO()
+        Image.new('RGB', (10, 10), 'blue').save(
+            image_data,
+            format='PNG',
+        )
+        image_data.seek(0)
+
+        upload = SimpleUploadedFile(
+            'profile.png',
+            image_data.getvalue(),
+            content_type='image/png',
+        )
+        response = self.client.patch(
+            '/api/v1/users/me/profile-picture/',
+            {'profile_picture': upload},
+            format='multipart',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIsNotNone(response.data['profile_picture_url'])
+
+    def test_change_password_revokes_refresh_token(self):
+        refresh = str(RefreshToken.for_user(self.user))
+
+        response = self.client.post(
+            '/api/v1/users/me/password/',
+            {
+                'current_password': 'Strong-test-password-123',
+                'password': 'New-strong-password-456',
+                'password_confirm': 'New-strong-password-456',
+            },
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('New-strong-password-456'))
+
+        refresh_client = APIClient()
+        csrf_response = refresh_client.get('/api/v1/auth/csrf/')
+        self.assertEqual(csrf_response.status_code, status.HTTP_200_OK)
+        refresh_response = refresh_client.post(
+            '/api/v1/auth/token/refresh/',
+            {'refresh': refresh},
+            format='json',
+            HTTP_X_CSRFTOKEN=refresh_client.cookies['csrftoken'].value,
+        )
+        self.assertEqual(
+            refresh_response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_delete_account_requires_password(self):
+        response = self.client.delete(
+            '/api/v1/users/me/',
+            {'password': 'incorrect-password'},
+            format='json',
+            **self.csrf_headers(),
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+
+        response = self.client.delete(
+            '/api/v1/users/me/',
+            {'password': 'Strong-test-password-123'},
+            format='json',
+            **self.csrf_headers(),
+        )
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(User.objects.filter(pk=self.user.pk).exists())

@@ -33,6 +33,8 @@ User = get_user_model()
 
 
 class UserSerializer(serializers.ModelSerializer):
+    profile_picture_url = serializers.SerializerMethodField()
+
     class Meta:
         model = User
         fields = (
@@ -42,8 +44,118 @@ class UserSerializer(serializers.ModelSerializer):
             'first_name',
             'last_name',
             'email_verified',
+            'profile_picture_url',
         )
         read_only_fields = fields
+
+    def get_profile_picture_url(self, obj):
+        if not obj.profile_picture:
+            return None
+        request = self.context.get('request')
+        url = obj.profile_picture.url
+        return request.build_absolute_uri(url) if request else url
+
+
+class ProfileSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(
+        max_length=150,
+        validators=[UnicodeUsernameValidator()],
+    )
+
+    class Meta:
+        model = User
+        fields = ('username', 'first_name', 'last_name')
+
+    def validate_username(self, value):
+        if User.objects.filter(
+            username__iexact=value,
+        ).exclude(pk=self.instance.pk).exists():
+            raise serializers.ValidationError(
+                'A user with this username already exists.'
+            )
+        return value
+
+
+class ProfilePictureSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ('profile_picture',)
+
+    def validate_profile_picture(self, value):
+        if value.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError(
+                'Profile pictures must be 5 MB or smaller.'
+            )
+        if value.content_type not in {
+            'image/jpeg',
+            'image/png',
+            'image/webp',
+        }:
+            raise serializers.ValidationError(
+                'Use a JPEG, PNG, or WEBP image.'
+            )
+        return value
+
+    def update(self, instance, validated_data):
+        old_picture = instance.profile_picture
+        instance = super().update(instance, validated_data)
+        if old_picture and old_picture.name != instance.profile_picture.name:
+            old_picture.delete(save=False)
+        return instance
+
+
+class PasswordChangeSerializer(serializers.Serializer):
+    current_password = serializers.CharField(write_only=True)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    password_confirm = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
+
+    def validate(self, attrs):
+        user = self.context['request'].user
+        if not user.check_password(attrs['current_password']):
+            raise serializers.ValidationError({
+                'current_password': 'The current password is incorrect.',
+            })
+        if attrs['password'] != attrs['password_confirm']:
+            raise serializers.ValidationError({
+                'password_confirm': 'Passwords do not match.',
+            })
+        try:
+            validate_password(attrs['password'], user=user)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({
+                'password': list(exc.messages),
+            }) from exc
+        return attrs
+
+    def create(self, validated_data):
+        user = self.context['request'].user
+        with transaction.atomic():
+            user.set_password(validated_data['password'])
+            user.save(update_fields=['password', 'updated_at'])
+            revoke_refresh_tokens(user)
+        return {'message': 'Password changed successfully.'}
+
+
+class AccountDeletionSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True)
+
+    def validate_password(self, value):
+        user = self.context['request'].user
+        if not user.check_password(value):
+            raise serializers.ValidationError(
+                'The password is incorrect.'
+            )
+        return value
+
+    def create(self, validated_data):
+        user = self.context['request'].user
+        with transaction.atomic():
+            revoke_refresh_tokens(user)
+            user.delete()
+        return {'message': 'Account deleted successfully.'}
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -235,14 +347,7 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
             user.set_password(validated_data['password'])
             user.save(update_fields=['password', 'updated_at'])
 
-            outstanding_tokens = OutstandingToken.objects.filter(user=user)
-            BlacklistedToken.objects.bulk_create(
-                [
-                    BlacklistedToken(token=token)
-                    for token in outstanding_tokens
-                ],
-                ignore_conflicts=True,
-            )
+            revoke_refresh_tokens(user)
         return {'message': 'Password reset successfully.'}
 
 
@@ -260,6 +365,17 @@ class CookieTokenRefreshSerializer(TokenRefreshSerializer):
                 'refresh': 'A refresh token is required.',
             })
         return super().validate({'refresh': refresh})
+
+
+def revoke_refresh_tokens(user):
+    outstanding_tokens = OutstandingToken.objects.filter(user=user)
+    BlacklistedToken.objects.bulk_create(
+        [
+            BlacklistedToken(token=token)
+            for token in outstanding_tokens
+        ],
+        ignore_conflicts=True,
+    )
 
 
 class LogoutSerializer(TokenBlacklistSerializer):

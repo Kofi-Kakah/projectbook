@@ -6,6 +6,7 @@ import {
 } from 'react-router-dom'
 
 import { AuthPage } from './features/auth/AuthPage'
+import { AccountSettingsPage } from './features/auth/AccountSettingsPage'
 import { PasswordResetPage } from './features/auth/PasswordResetPage'
 import { VerifyEmailPage } from './features/auth/VerifyEmailPage'
 import { logout } from './services/auth'
@@ -43,6 +44,13 @@ function AuthenticatedHome() {
         <button
           className="btn btn-secondary"
           type="button"
+          onClick={() => window.location.assign('/settings')}
+        >
+          Account settings
+        </button>
+        <button
+          className="btn btn-secondary"
+          type="button"
           onClick={handleLogout}
         >
           Sign out
@@ -60,6 +68,7 @@ function App() {
         <Route path="/login" element={<AuthPage mode="login" />} />
         <Route path="/register" element={<AuthPage mode="register" />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/settings" element={<AccountSettingsPage />} />
         <Route
           path="/forgot-password"
           element={<PasswordResetPage />}

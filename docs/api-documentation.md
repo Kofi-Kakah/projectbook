@@ -208,6 +208,88 @@ The endpoint blacklists the refresh token and clears the refresh cookie.
 
 ## Health check
 
+## User account settings
+
+All user account endpoints require a valid access token.
+
+### Get current user
+
+`GET /api/v1/users/me/`
+
+Success response: `200 OK`
+
+```json
+{
+  "id": "uuid",
+  "email": "member@example.com",
+  "username": "member",
+  "first_name": "",
+  "last_name": "",
+  "email_verified": true,
+  "profile_picture_url": "http://localhost:8000/media/profile-pictures/..."
+}
+```
+
+### Update profile
+
+`PATCH /api/v1/users/me/`
+
+Request:
+
+```json
+{
+  "username": "new-username",
+  "first_name": "First",
+  "last_name": "Last"
+}
+```
+
+The username must remain unique. Success response: `200 OK`.
+
+### Upload profile picture
+
+`PATCH /api/v1/users/me/profile-picture/`
+
+Multipart request field:
+
+```text
+profile_picture=<JPEG, PNG, or WEBP file>
+```
+
+The file is limited to 5 MB. Content type and image content are validated.
+Success response: `200 OK`.
+
+### Change password
+
+`POST /api/v1/users/me/password/`
+
+Request:
+
+```json
+{
+  "current_password": "Strong-test-password-123",
+  "password": "New-strong-password-456",
+  "password_confirm": "New-strong-password-456"
+}
+```
+
+Success response: `200 OK`. Existing refresh tokens are revoked.
+
+### Delete account
+
+`DELETE /api/v1/users/me/`
+
+Request:
+
+```json
+{
+  "password": "Strong-test-password-123"
+}
+```
+
+Success response: `204 No Content`. The account, its refresh tokens, and
+profile-picture file are deleted.
+
 `GET /api/v1/health/`
 
 Success response: `200 OK`

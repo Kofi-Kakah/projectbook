@@ -5,6 +5,7 @@ export interface AuthUser {
   first_name: string
   last_name: string
   email_verified: boolean
+  profile_picture_url: string | null
 }
 
 export interface AuthSession {
@@ -42,4 +43,16 @@ export interface PasswordResetConfirmPayload {
 
 export interface PasswordResetResponse {
   message: string
+}
+
+export interface ProfileUpdatePayload {
+  username: string
+  first_name: string
+  last_name: string
+}
+
+export interface PasswordChangePayload {
+  current_password: string
+  password: string
+  password_confirm: string
 }

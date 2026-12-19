@@ -1,11 +1,14 @@
 import { apiClient } from './api.ts'
 import type {
+  AuthUser,
   AuthSession,
   EmailVerificationResponse,
   LoginPayload,
   PasswordResetConfirmPayload,
   PasswordResetRequestPayload,
   PasswordResetResponse,
+  PasswordChangePayload,
+  ProfileUpdatePayload,
   RegisterPayload,
 } from '../types/auth'
 
@@ -64,6 +67,57 @@ export async function confirmPasswordReset(
   const response = await apiClient.post<PasswordResetResponse>(
     '/auth/password/reset/confirm/',
     payload,
+  )
+  return response.data
+}
+
+export async function getCurrentUser(): Promise<AuthUser> {
+  const response = await apiClient.get<AuthUser>('/users/me/')
+  return response.data
+}
+
+export async function updateProfile(
+  payload: ProfileUpdatePayload,
+): Promise<AuthUser> {
+  await ensureCsrfToken()
+  const response = await apiClient.patch<AuthUser>(
+    '/users/me/',
+    payload,
+  )
+  return response.data
+}
+
+export async function uploadProfilePicture(
+  file: File,
+): Promise<AuthUser> {
+  await ensureCsrfToken()
+  const formData = new FormData()
+  formData.append('profile_picture', file)
+  const response = await apiClient.patch<AuthUser>(
+    '/users/me/profile-picture/',
+    formData,
+  )
+  return response.data
+}
+
+export async function changePassword(
+  payload: PasswordChangePayload,
+): Promise<PasswordResetResponse> {
+  await ensureCsrfToken()
+  const response = await apiClient.post<PasswordResetResponse>(
+    '/users/me/password/',
+    payload,
+  )
+  return response.data
+}
+
+export async function deleteAccount(
+  password: string,
+): Promise<PasswordResetResponse> {
+  await ensureCsrfToken()
+  const response = await apiClient.delete<PasswordResetResponse>(
+    '/users/me/',
+    { data: { password } },
   )
   return response.data
 }
