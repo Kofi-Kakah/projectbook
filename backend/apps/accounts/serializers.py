@@ -20,6 +20,8 @@ from rest_framework_simplejwt.token_blacklist.models import (
 )
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from apps.organizations.models import Organization
+
 from .email_verification import (
     load_verification_token,
     send_verification_email,
@@ -147,6 +149,11 @@ class AccountDeletionSerializer(serializers.Serializer):
         if not user.check_password(value):
             raise serializers.ValidationError(
                 'The password is incorrect.'
+            )
+        if Organization.objects.filter(owner=user).exists():
+            raise serializers.ValidationError(
+                'Delete or transfer owned organizations before '
+                'deleting your account.'
             )
         return value
 

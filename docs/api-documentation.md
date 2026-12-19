@@ -206,8 +206,6 @@ Success response: `200 OK`
 
 The endpoint blacklists the refresh token and clears the refresh cookie.
 
-## Health check
-
 ## User account settings
 
 All user account endpoints require a valid access token.
@@ -289,6 +287,43 @@ Request:
 
 Success response: `204 No Content`. The account, its refresh tokens, and
 profile-picture file are deleted.
+
+## Organizations
+
+Organization endpoints require a valid access token.
+
+### Create organization
+
+`POST /api/v1/organizations/`
+
+Request:
+
+```json
+{
+  "name": "Product Team",
+  "description": "Platform planning and delivery"
+}
+```
+
+Success response: `201 Created`
+
+```json
+{
+  "id": "uuid",
+  "name": "Product Team",
+  "slug": "product-team",
+  "description": "Platform planning and delivery",
+  "owner": "user-uuid",
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+}
+```
+
+The authenticated user becomes the organization owner. A unique slug is
+generated from the name. If the generated slug already exists, a numeric
+suffix is added.
+
+## Health check
 
 `GET /api/v1/health/`
 

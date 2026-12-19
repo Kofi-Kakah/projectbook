@@ -14,5 +14,6 @@ urlpatterns = [
     path('health/', health_check, name='health-check'),
     path('auth/', include('apps.accounts.urls')),
     path('users/', include('apps.accounts.user_urls')),
+    path('organizations/', include('apps.organizations.urls')),
     path('auth/csrf/', csrf_cookie, name='csrf-cookie'),
 ]
