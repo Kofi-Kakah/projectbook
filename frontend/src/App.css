@@ -72,6 +72,20 @@
   font: inherit;
 }
 
+.auth-inline-link {
+  justify-self: end;
+  margin-top: 0.25rem;
+}
+
+.auth-success {
+  padding: 0.75rem;
+  border: 1px solid rgba(22, 100, 176, 0.55);
+  border-radius: var(--radius-md);
+  background: rgba(22, 100, 176, 0.12);
+  color: #dbeafe;
+  font-size: 0.875rem;
+}
+
 .auth-kicker {
   color: var(--color-primary);
   font-size: 0.875rem;

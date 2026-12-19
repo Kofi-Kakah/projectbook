@@ -33,7 +33,8 @@ Success response: `201 Created`
     "email": "member@example.com",
     "username": "member",
     "first_name": "",
-    "last_name": ""
+    "last_name": "",
+    "email_verified": false
   },
   "access": "jwt-access-token",
   "refresh": "jwt-refresh-token"
@@ -64,12 +65,98 @@ Success response: `200 OK`
     "email": "member@example.com",
     "username": "member",
     "first_name": "",
-    "last_name": ""
+    "last_name": "",
+    "email_verified": true
   }
 }
 ```
 
 Invalid credentials return `401 Unauthorized`.
+
+### Verify email
+
+`POST /api/v1/auth/verify-email/`
+
+Request:
+
+```json
+{
+  "token": "signed-email-verification-token"
+}
+```
+
+Success response: `200 OK`
+
+```json
+{
+  "message": "Email verified successfully.",
+  "user": {
+    "id": "uuid",
+    "email": "member@example.com",
+    "username": "member",
+    "first_name": "",
+    "last_name": "",
+    "email_verified": true
+  }
+}
+```
+
+The verification token is signed and expires after
+`EMAIL_VERIFICATION_EXPIRES_IN_HOURS`. Invalid, expired, or mismatched
+tokens return `400 Bad Request`.
+
+Login is rejected with `401 Unauthorized` until the user's email is
+verified.
+
+### Request password reset
+
+`POST /api/v1/auth/password/reset/`
+
+Request:
+
+```json
+{
+  "email": "member@example.com"
+}
+```
+
+Success response: `200 OK`
+
+```json
+{
+  "message": "If an account exists for that email, a password reset link has been sent."
+}
+```
+
+The response is identical for known and unknown addresses. The reset link
+expires after `PASSWORD_RESET_EXPIRES_IN_MINUTES`.
+
+### Confirm password reset
+
+`POST /api/v1/auth/password/reset/confirm/`
+
+Request:
+
+```json
+{
+  "token": "signed-password-reset-token",
+  "password": "New-strong-password-456",
+  "password_confirm": "New-strong-password-456"
+}
+```
+
+Success response: `200 OK`
+
+```json
+{
+  "message": "Password reset successfully."
+}
+```
+
+The token contains the user UUID, email, and current password hash. It is
+invalidated after a password change. Invalid, expired, reused, or mismatched
+tokens return `400 Bad Request`. Successful reset revokes existing refresh
+tokens.
 
 ### Refresh access token
 

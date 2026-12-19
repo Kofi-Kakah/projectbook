@@ -108,6 +108,14 @@ function LoginForm({ submitting, serverError, onSubmit }: AuthFormProps) {
         <p className="form-error">{errors.password.message}</p>
       )}
 
+      <button
+        type="button"
+        className="auth-link auth-inline-link"
+        onClick={() => window.location.assign('/forgot-password')}
+      >
+        Forgot your password?
+      </button>
+
       {serverError && (
         <p className="auth-error" role="alert">
           {serverError}

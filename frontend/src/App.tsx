@@ -6,6 +6,8 @@ import {
 } from 'react-router-dom'
 
 import { AuthPage } from './features/auth/AuthPage'
+import { PasswordResetPage } from './features/auth/PasswordResetPage'
+import { VerifyEmailPage } from './features/auth/VerifyEmailPage'
 import { logout } from './services/auth'
 import { useAuthStore } from './stores/authStore'
 import './App.css'
@@ -32,6 +34,12 @@ function AuthenticatedHome() {
         <p className="auth-kicker">Authentication complete</p>
         <h1>Welcome, {user.username}</h1>
         <p className="auth-subtitle">{user.email}</p>
+        {!user.email_verified && (
+          <p className="auth-error" role="alert">
+            Check your email and open the verification link to finish
+            setting up your account.
+          </p>
+        )}
         <button
           className="btn btn-secondary"
           type="button"
@@ -51,6 +59,15 @@ function App() {
         <Route path="/" element={<AuthenticatedHome />} />
         <Route path="/login" element={<AuthPage mode="login" />} />
         <Route path="/register" element={<AuthPage mode="register" />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route
+          path="/forgot-password"
+          element={<PasswordResetPage />}
+        />
+        <Route
+          path="/reset-password"
+          element={<PasswordResetPage />}
+        />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </BrowserRouter>

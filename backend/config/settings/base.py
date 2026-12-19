@@ -48,6 +48,13 @@ environ.Env.read_env(BASE_DIR / '.env')
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = env('DJANGO_SECRET_KEY') or env('SECRET_KEY')
+FRONTEND_URL = env('FRONTEND_URL')
+EMAIL_VERIFICATION_EXPIRES_IN_HOURS = env(
+    'EMAIL_VERIFICATION_EXPIRES_IN_HOURS'
+)
+PASSWORD_RESET_EXPIRES_IN_MINUTES = env(
+    'PASSWORD_RESET_EXPIRES_IN_MINUTES'
+)
 
 # Application definition
 INSTALLED_APPS = [
