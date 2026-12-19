@@ -60,6 +60,63 @@ export interface ProjectActivity {
   created_at: string
 }
 
+export type TaskStatus =
+  | 'todo'
+  | 'in_progress'
+  | 'in_review'
+  | 'completed'
+
+export type TaskPriority =
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'urgent'
+
+export interface Task {
+  id: string
+  project: string
+  title: string
+  key: string
+  description: string
+  status: TaskStatus
+  priority: TaskPriority
+  start_date: string | null
+  due_date: string | null
+  labels: string[]
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface TaskCreatePayload {
+  project_id: string
+  title: string
+  description: string
+  status: TaskStatus
+  priority: TaskPriority
+  start_date: string | null
+  due_date: string | null
+  labels: string[]
+}
+
+export interface TaskUpdatePayload {
+  title?: string
+  description?: string
+  status?: TaskStatus
+  priority?: TaskPriority
+  start_date?: string | null
+  due_date?: string | null
+  labels?: string[]
+}
+
+export interface TaskActivity {
+  id: string
+  actor: string | null
+  action: string
+  changes: Record<string, unknown>
+  created_at: string
+}
+
 export type ProjectMemberRole =
   | 'project_manager'
   | 'member'

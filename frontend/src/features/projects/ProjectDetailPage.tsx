@@ -407,6 +407,18 @@ export function ProjectDetailPage() {
           </button>
         </div>
 
+        <button
+          className="btn btn-primary auth-submit"
+          type="button"
+          onClick={() =>
+            navigate(
+              `/organizations/${organizationId}/projects/${projectId}/tasks`,
+            )
+          }
+        >
+          View tasks
+        </button>
+
         <h2>Project members</h2>
         {canManageMembers && (
           <form className="member-add-form" onSubmit={onAddMember}>

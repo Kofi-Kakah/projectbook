@@ -13,6 +13,9 @@ import { OrganizationCreatePage } from './features/organizations/OrganizationCre
 import { OrganizationSettingsPage } from './features/organizations/OrganizationSettingsPage'
 import { ProjectCreatePage } from './features/projects/ProjectCreatePage'
 import { ProjectDetailPage } from './features/projects/ProjectDetailPage'
+import { TaskCreatePage } from './features/tasks/TaskCreatePage'
+import { TaskDetailPage } from './features/tasks/TaskDetailPage'
+import { TasksPage } from './features/tasks/TasksPage'
 import { ProjectsPage } from './features/projects/ProjectsPage'
 import { InvitationPage } from './features/organizations/InvitationPage'
 import { OrganizationMembersPage } from './features/organizations/OrganizationMembersPage'
@@ -178,6 +181,18 @@ function App() {
         <Route
           path="/organizations/:organizationId/projects/:projectId"
           element={<ProjectDetailPage />}
+        />
+        <Route
+          path="/organizations/:organizationId/projects/:projectId/tasks"
+          element={<TasksPage />}
+        />
+        <Route
+          path="/organizations/:organizationId/projects/:projectId/tasks/new"
+          element={<TaskCreatePage />}
+        />
+        <Route
+          path="/organizations/:organizationId/projects/:projectId/tasks/:taskId"
+          element={<TaskDetailPage />}
         />
         <Route
           path="/invitations/accept"

@@ -583,6 +583,66 @@ admins, and project managers can add members.
 The project manager cannot be removed or changed away from the
 `project_manager` role through these endpoints.
 
+## Tasks
+
+Task endpoints require project access. Create, update, and delete operations
+require organization owner/admin/project-manager permissions or a project
+manager membership.
+
+### List tasks
+
+`GET /api/v1/tasks/?project_id={project_id}`
+
+Supports:
+
+- `status`
+- `priority`
+- `search`
+- `ordering` (`created_at`, `due_date`, `priority`, or `title`, optionally
+  prefixed with `-`)
+
+### Create task
+
+`POST /api/v1/tasks/`
+
+Request:
+
+```json
+{
+  "project_id": "project-uuid",
+  "title": "Design homepage",
+  "description": "Create the homepage mockup",
+  "status": "todo",
+  "priority": "high",
+  "start_date": "2026-01-01",
+  "due_date": "2026-01-10",
+  "labels": ["design", "homepage"]
+}
+```
+
+Task keys are generated from the project key and a sequence number.
+
+### Retrieve or update task
+
+`GET /api/v1/tasks/{task_id}/`
+
+`PATCH /api/v1/tasks/{task_id}/`
+
+Updates may include title, description, status, priority, dates, and labels.
+Due date cannot precede start date.
+
+### Delete task
+
+`DELETE /api/v1/tasks/{task_id}/`
+
+Deletion is soft and preserves activity history.
+
+### Task activity
+
+`GET /api/v1/tasks/{task_id}/activities/`
+
+Returns task creation, update, and deletion activity.
+
 ## Health check
 
 `GET /api/v1/health/`
