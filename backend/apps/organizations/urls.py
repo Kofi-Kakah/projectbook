@@ -7,13 +7,27 @@ from apps.invitations.views import (
 
 from .views import (
     OrganizationCreateView,
+    OrganizationDetailView,
+    OrganizationListView,
+    OrganizationLogoView,
     OrganizationMemberDetailView,
     OrganizationMemberListCreateView,
     OrganizationOwnershipTransferView,
 )
 
 urlpatterns = [
-    path('', OrganizationCreateView.as_view(), name='organization-create'),
+    path('', OrganizationListView.as_view(), name='organization-list'),
+    path('create/', OrganizationCreateView.as_view(), name='organization-create'),
+    path(
+        '<uuid:organization_id>/',
+        OrganizationDetailView.as_view(),
+        name='organization-detail',
+    ),
+    path(
+        '<uuid:organization_id>/logo/',
+        OrganizationLogoView.as_view(),
+        name='organization-logo',
+    ),
     path(
         '<uuid:organization_id>/members/',
         OrganizationMemberListCreateView.as_view(),

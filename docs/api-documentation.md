@@ -323,6 +323,49 @@ The authenticated user becomes the organization owner. A unique slug is
 generated from the name. If the generated slug already exists, a numeric
 suffix is added.
 
+### List organizations
+
+`GET /api/v1/organizations/`
+
+Returns the organizations where the authenticated user is a member.
+
+### Get organization settings
+
+`GET /api/v1/organizations/{organization_id}/`
+
+Organization members can retrieve organization settings.
+
+### Update organization settings
+
+`PATCH /api/v1/organizations/{organization_id}/`
+
+Request:
+
+```json
+{
+  "name": "Updated Team",
+  "description": "Updated description",
+  "website": "https://example.com",
+  "timezone": "America/New_York"
+}
+```
+
+Only organization owners and admins can update settings. The organization
+slug remains stable after a name change.
+
+### Upload organization logo
+
+`PATCH /api/v1/organizations/{organization_id}/logo/`
+
+Multipart request field:
+
+```text
+logo=<JPEG, PNG, or WEBP file>
+```
+
+The file is limited to 5 MB. Content type and image content are validated.
+Only organization owners and admins can upload a logo.
+
 ### List organization members
 
 `GET /api/v1/organizations/{organization_id}/members/`

@@ -1,3 +1,5 @@
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils.text import slugify
@@ -10,6 +12,7 @@ User = get_user_model()
 
 class OrganizationSerializer(serializers.ModelSerializer):
     owner = serializers.PrimaryKeyRelatedField(read_only=True)
+    logo_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Organization
@@ -18,6 +21,9 @@ class OrganizationSerializer(serializers.ModelSerializer):
             'name',
             'slug',
             'description',
+            'website',
+            'timezone',
+            'logo_url',
             'owner',
             'created_at',
             'updated_at',
@@ -25,10 +31,18 @@ class OrganizationSerializer(serializers.ModelSerializer):
         read_only_fields = (
             'id',
             'slug',
+            'logo_url',
             'owner',
             'created_at',
             'updated_at',
         )
+
+    def get_logo_url(self, obj):
+        if not obj.logo:
+            return None
+        request = self.context.get('request')
+        url = obj.logo.url
+        return request.build_absolute_uri(url) if request else url
 
     def create(self, validated_data):
         base_slug = slugify(validated_data['name'])
@@ -53,6 +67,49 @@ class OrganizationSerializer(serializers.ModelSerializer):
                 role=OrganizationMember.Role.OWNER,
             )
         return organization
+
+
+class OrganizationSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Organization
+        fields = ('name', 'description', 'website', 'timezone')
+
+    def validate_timezone(self, value):
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise serializers.ValidationError(
+                'Use a valid IANA timezone, such as UTC or America/New_York.'
+            ) from None
+        return value
+
+
+class OrganizationLogoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Organization
+        fields = ('logo',)
+
+    def validate_logo(self, value):
+        if value.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError(
+                'Organization logos must be 5 MB or smaller.'
+            )
+        if value.content_type not in {
+            'image/jpeg',
+            'image/png',
+            'image/webp',
+        }:
+            raise serializers.ValidationError(
+                'Use a JPEG, PNG, or WEBP image.'
+            )
+        return value
+
+    def update(self, instance, validated_data):
+        old_logo = instance.logo
+        instance = super().update(instance, validated_data)
+        if old_logo and old_logo.name != instance.logo.name:
+            old_logo.delete(save=False)
+        return instance
 
 
 class OrganizationMemberSerializer(serializers.ModelSerializer):

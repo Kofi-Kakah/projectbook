@@ -3,6 +3,7 @@ import { ensureCsrfToken } from './auth'
 import type {
   Organization,
   OrganizationCreatePayload,
+  OrganizationSettingsPayload,
   OrganizationMember,
   OrganizationInvitation,
   OrganizationRole,
@@ -15,6 +16,48 @@ export async function createOrganization(
   const response = await apiClient.post<Organization>(
     '/organizations/',
     payload,
+  )
+  return response.data
+}
+
+export async function listOrganizations(): Promise<Organization[]> {
+  const response = await apiClient.get<{
+    results: Organization[]
+  }>('/organizations/')
+  return response.data.results
+}
+
+export async function getOrganization(
+  organizationId: string,
+): Promise<Organization> {
+  const response = await apiClient.get<Organization>(
+    `/organizations/${organizationId}/`,
+  )
+  return response.data
+}
+
+export async function updateOrganization(
+  organizationId: string,
+  payload: OrganizationSettingsPayload,
+): Promise<Organization> {
+  await ensureCsrfToken()
+  const response = await apiClient.patch<Organization>(
+    `/organizations/${organizationId}/`,
+    payload,
+  )
+  return response.data
+}
+
+export async function uploadOrganizationLogo(
+  organizationId: string,
+  file: File,
+): Promise<Organization> {
+  await ensureCsrfToken()
+  const formData = new FormData()
+  formData.append('logo', file)
+  const response = await apiClient.patch<Organization>(
+    `/organizations/${organizationId}/logo/`,
+    formData,
   )
   return response.data
 }

@@ -1,6 +1,9 @@
 import uuid
+from io import BytesIO
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -279,3 +282,147 @@ class OrganizationMembershipAPITests(APITestCase):
             owner_membership.role,
             OrganizationMember.Role.ADMIN,
         )
+
+
+class OrganizationSettingsAPITests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email='owner@example.com',
+            username='owner',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        self.member = User.objects.create_user(
+            email='member@example.com',
+            username='member',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        self.organization = Organization.objects.create(
+            name='Product Team',
+            slug='product-team',
+            owner=self.owner,
+        )
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=self.owner,
+            role=OrganizationMember.Role.OWNER,
+        )
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=self.member,
+            role=OrganizationMember.Role.MEMBER,
+        )
+        self.client.force_authenticate(user=self.owner)
+
+    def csrf_headers(self):
+        response = self.client.get('/api/v1/auth/csrf/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return {
+            'HTTP_X_CSRFTOKEN': self.client.cookies['csrftoken'].value,
+        }
+
+    def test_owner_can_update_organization_settings(self):
+        response = self.client.patch(
+            f'/api/v1/organizations/{self.organization.id}/',
+            {
+                'name': 'Updated Team',
+                'description': 'Updated description',
+                'website': 'https://example.com',
+                'timezone': 'America/New_York',
+            },
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['name'], 'Updated Team')
+        self.assertEqual(response.data['website'], 'https://example.com')
+        self.assertEqual(response.data['timezone'], 'America/New_York')
+
+    def test_regular_member_cannot_update_settings(self):
+        self.client.force_authenticate(user=self.member)
+        response = self.client.patch(
+            f'/api/v1/organizations/{self.organization.id}/',
+            {'name': 'Not Allowed'},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_non_member_cannot_get_settings(self):
+        outsider = User.objects.create_user(
+            email='outsider@example.com',
+            username='outsider',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        self.client.force_authenticate(user=outsider)
+
+        response = self.client.get(
+            f'/api/v1/organizations/{self.organization.id}/'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_owner_can_upload_logo(self):
+        image_data = BytesIO()
+        Image.new('RGB', (10, 10), 'blue').save(
+            image_data,
+            format='PNG',
+        )
+        image_data.seek(0)
+        upload = SimpleUploadedFile(
+            'logo.png',
+            image_data.getvalue(),
+            content_type='image/png',
+        )
+
+        response = self.client.patch(
+            f'/api/v1/organizations/{self.organization.id}/logo/',
+            {'logo': upload},
+            format='multipart',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIsNotNone(response.data['logo_url'])
+
+    def test_settings_list_only_includes_user_organizations(self):
+        other_organization = Organization.objects.create(
+            name='Other Team',
+            slug='other-team',
+            owner=self.member,
+        )
+        OrganizationMember.objects.create(
+            organization=other_organization,
+            user=self.owner,
+            role=OrganizationMember.Role.MEMBER,
+        )
+        hidden_organization = Organization.objects.create(
+            name='Hidden Team',
+            slug='hidden-team',
+            owner=self.member,
+        )
+
+        response = self.client.get('/api/v1/organizations/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = {
+            item['id']
+            for item in response.data['results']
+        }
+        self.assertIn(str(self.organization.id), ids)
+        self.assertIn(str(other_organization.id), ids)
+        self.assertNotIn(str(hidden_organization.id), ids)
+
+    def test_invalid_timezone_is_rejected(self):
+        response = self.client.patch(
+            f'/api/v1/organizations/{self.organization.id}/',
+            {'timezone': 'Not/A_Timezone'},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

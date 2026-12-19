@@ -1,5 +1,7 @@
 from django.conf import settings
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 
 from apps.core.models import UUIDTimeStampedModel
 
@@ -8,6 +10,13 @@ class Organization(UUIDTimeStampedModel):
     name = models.CharField(max_length=150)
     slug = models.SlugField(max_length=160, unique=True)
     description = models.TextField(blank=True)
+    website = models.URLField(blank=True)
+    timezone = models.CharField(max_length=64, default='UTC')
+    logo = models.ImageField(
+        upload_to='organization-logos/%Y/%m/',
+        blank=True,
+        null=True,
+    )
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -19,6 +28,12 @@ class Organization(UUIDTimeStampedModel):
 
     def __str__(self):
         return self.name
+
+
+@receiver(post_delete, sender=Organization)
+def delete_organization_logo(sender, instance, **kwargs):
+    if instance.logo:
+        instance.logo.delete(save=False)
 
 
 class OrganizationMember(UUIDTimeStampedModel):

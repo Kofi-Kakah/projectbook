@@ -3,6 +3,9 @@ export interface Organization {
   name: string
   slug: string
   description: string
+  website: string
+  timezone: string
+  logo_url: string | null
   owner: string
   created_at: string
   updated_at: string
@@ -11,6 +14,13 @@ export interface Organization {
 export interface OrganizationCreatePayload {
   name: string
   description: string
+}
+
+export interface OrganizationSettingsPayload {
+  name: string
+  description: string
+  website: string
+  timezone: string
 }
 
 export type OrganizationRole =

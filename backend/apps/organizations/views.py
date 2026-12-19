@@ -6,7 +6,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import OrganizationMember
+from apps.accounts.views import enforce_csrf
+
+from .models import Organization, OrganizationMember
 from .permissions import (
     get_organization_or_404,
     require_management,
@@ -16,17 +18,84 @@ from .permissions import (
     require_transfer,
 )
 from .serializers import (
+    OrganizationLogoSerializer,
     OrganizationMemberCreateSerializer,
     OrganizationMemberSerializer,
     OrganizationMemberUpdateSerializer,
     OrganizationOwnershipTransferSerializer,
     OrganizationSerializer,
+    OrganizationSettingsSerializer,
 )
 
 
 class OrganizationCreateView(CreateAPIView):
     serializer_class = OrganizationSerializer
     permission_classes = [IsAuthenticated]
+
+
+class OrganizationListView(ListCreateAPIView):
+    serializer_class = OrganizationSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Organization.objects.filter(
+            members__user=self.request.user,
+        ).select_related('owner').distinct()
+
+
+class OrganizationDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_context(self, organization_id):
+        organization = get_organization_or_404(organization_id)
+        actor = require_member(organization, self.request.user)
+        return organization, actor
+
+    def get(self, request, organization_id):
+        organization, _ = self.get_context(organization_id)
+        return Response(OrganizationSerializer(
+            organization,
+            context={'request': request},
+        ).data)
+
+    @enforce_csrf
+    def patch(self, request, organization_id):
+        organization, actor = self.get_context(organization_id)
+        require_management(actor)
+        serializer = OrganizationSettingsSerializer(
+            organization,
+            data=request.data,
+            partial=True,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(OrganizationSerializer(
+            organization,
+            context={'request': request},
+        ).data)
+
+
+class OrganizationLogoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @enforce_csrf
+    def patch(self, request, organization_id):
+        organization = get_organization_or_404(organization_id)
+        actor = require_member(organization, request.user)
+        require_management(actor)
+        serializer = OrganizationLogoSerializer(
+            organization,
+            data=request.data,
+            partial=True,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(OrganizationSerializer(
+            organization,
+            context={'request': request},
+        ).data)
 
 
 class OrganizationMemberListCreateView(ListCreateAPIView):

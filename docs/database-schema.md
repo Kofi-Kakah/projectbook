@@ -74,6 +74,9 @@ account deletion remove the old image file.
 | `name` | String | Required, maximum 150 characters |
 | `slug` | Slug | Unique, generated from the organization name |
 | `description` | Text | Optional |
+| `website` | URL | Optional organization website |
+| `timezone` | String | IANA timezone name; defaults to `UTC` |
+| `logo` | Image | Nullable local media image stored under `organization-logos/` |
 | `owner` | Foreign key | Required user; protected from deletion |
 | `created_at` | DateTime | Set automatically on insertion |
 | `updated_at` | DateTime | Updated automatically on every save |
