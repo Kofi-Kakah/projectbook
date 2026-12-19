@@ -8,6 +8,7 @@ import {
 
 import { AuthPage } from './features/auth/AuthPage'
 import { OrganizationCreatePage } from './features/organizations/OrganizationCreatePage'
+import { OrganizationMembersPage } from './features/organizations/OrganizationMembersPage'
 import { AccountSettingsPage } from './features/auth/AccountSettingsPage'
 import { PasswordResetPage } from './features/auth/PasswordResetPage'
 import { VerifyEmailPage } from './features/auth/VerifyEmailPage'
@@ -90,6 +91,10 @@ function App() {
         <Route
           path="/organizations/new"
           element={<OrganizationCreatePage />}
+        />
+        <Route
+          path="/organizations/:organizationId/members"
+          element={<OrganizationMembersPage />}
         />
         <Route
           path="/forgot-password"

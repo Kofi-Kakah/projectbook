@@ -12,3 +12,21 @@ export interface OrganizationCreatePayload {
   name: string
   description: string
 }
+
+export type OrganizationRole =
+  | 'owner'
+  | 'admin'
+  | 'project_manager'
+  | 'member'
+  | 'guest'
+
+export interface OrganizationMember {
+  id: string
+  organization: string
+  user: string
+  user_email: string
+  username: string
+  role: OrganizationRole
+  created_at: string
+  updated_at: string
+}

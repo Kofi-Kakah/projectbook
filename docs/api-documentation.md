@@ -323,6 +323,67 @@ The authenticated user becomes the organization owner. A unique slug is
 generated from the name. If the generated slug already exists, a numeric
 suffix is added.
 
+### List organization members
+
+`GET /api/v1/organizations/{organization_id}/members/`
+
+Every organization member can list the organization's members. The response
+uses standard pagination.
+
+### Add an existing user
+
+`POST /api/v1/organizations/{organization_id}/members/`
+
+Request:
+
+```json
+{
+  "email": "member@example.com",
+  "role": "member"
+}
+```
+
+Only organization owners and admins can add existing active users. The role
+cannot be `owner`; ownership is assigned through the transfer endpoint.
+
+### Update a member role
+
+`PATCH /api/v1/organizations/{organization_id}/members/{user_id}/`
+
+Request:
+
+```json
+{
+  "role": "admin"
+}
+```
+
+Owners can update non-owner members. Admins can manage project managers,
+members, and guests. The owner role cannot be assigned through this endpoint.
+
+### Remove a member
+
+`DELETE /api/v1/organizations/{organization_id}/members/{user_id}/`
+
+The organization owner cannot remove themselves. Admins cannot remove
+another admin or the owner.
+
+### Transfer ownership
+
+`POST /api/v1/organizations/{organization_id}/transfer-ownership/`
+
+Request:
+
+```json
+{
+  "user_id": "existing-member-user-uuid"
+}
+```
+
+Only the current owner can transfer ownership. The target must already be an
+organization member. The previous owner becomes an admin and the target
+becomes the owner.
+
 ## Health check
 
 `GET /api/v1/health/`

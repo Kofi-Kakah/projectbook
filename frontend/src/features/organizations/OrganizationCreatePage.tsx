@@ -60,10 +60,9 @@ export function OrganizationCreatePage() {
     setSubmitting(true)
     try {
       const organization = await createOrganization(values)
-      navigate('/', {
-        replace: true,
+      navigate(`/organizations/${organization.id}/members`, {
         state: {
-          organizationCreated: organization.name,
+          organizationName: organization.name,
         },
       })
     } catch (error) {
