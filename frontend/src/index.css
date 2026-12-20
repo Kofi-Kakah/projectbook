@@ -442,3 +442,336 @@ a:hover {
   background: rgba(22, 100, 176, 0.4);
   color: var(--color-text);
 }
+
+.kanban-page {
+  min-height: 100vh;
+  padding: clamp(1rem, 3vw, 2.5rem);
+  background:
+    radial-gradient(circle at 16% 6%, rgba(22, 100, 176, 0.22), transparent 32%),
+    var(--color-background);
+}
+
+.kanban-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  max-width: 1600px;
+  margin: 0 auto 1.25rem;
+}
+
+.kanban-page-header h1 {
+  margin: 0.25rem 0;
+  font-size: clamp(1.7rem, 3vw, 2.5rem);
+}
+
+.kanban-page-header .auth-subtitle {
+  margin: 0;
+}
+
+.kanban-create-button,
+.kanban-task-meta,
+.kanban-due-date,
+.kanban-task-topline,
+.kanban-column-heading {
+  display: flex;
+  align-items: center;
+}
+
+.kanban-create-button {
+  justify-content: center;
+  gap: 0.5rem;
+  width: auto;
+  white-space: nowrap;
+}
+
+.kanban-toolbar {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.5fr) repeat(3, minmax(145px, 1fr));
+  gap: 0.75rem;
+  max-width: 1600px;
+  margin: 0 auto 1.25rem;
+  padding: 0.85rem;
+}
+
+.kanban-toolbar .input {
+  min-width: 0;
+  margin: 0;
+}
+
+.kanban-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-left: 0.75rem;
+  color: var(--color-text-muted);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.kanban-search .input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.kanban-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(245px, 1fr));
+  gap: 1rem;
+  align-items: start;
+  max-width: 1600px;
+  margin: 0 auto;
+  overflow-x: auto;
+  padding-bottom: 1rem;
+}
+
+.kanban-column {
+  min-height: 420px;
+  padding: 0.8rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-xl);
+  background: rgba(255, 255, 255, 0.045);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.kanban-column-over {
+  border-color: rgba(22, 100, 176, 0.75);
+  background: rgba(22, 100, 176, 0.1);
+}
+
+.kanban-column-heading {
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.25rem 0.2rem 0.85rem;
+}
+
+.kanban-column-heading h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.kanban-count {
+  display: grid;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.kanban-task-list {
+  display: grid;
+  min-height: 335px;
+  gap: 0.65rem;
+  align-content: start;
+}
+
+.kanban-task {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0.85rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: rgba(17, 27, 44, 0.82);
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.15);
+}
+
+.kanban-task:hover {
+  border-color: rgba(22, 100, 176, 0.55);
+}
+
+.kanban-task-dragging {
+  opacity: 0.45;
+}
+
+.kanban-task-topline {
+  justify-content: space-between;
+}
+
+.kanban-task-key {
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+}
+
+.kanban-drag-handle {
+  display: grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.kanban-drag-handle:active {
+  cursor: grabbing;
+}
+
+.kanban-task-title {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kanban-task-title:hover {
+  color: #8bc4ff;
+}
+
+.kanban-task-meta {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.priority-pill {
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+  text-transform: capitalize;
+}
+
+.priority-urgent,
+.priority-high {
+  color: #ffb5bb;
+  background: rgba(210, 22, 36, 0.16);
+}
+
+.priority-medium {
+  color: #b9d9ff;
+  background: rgba(22, 100, 176, 0.18);
+}
+
+.kanban-due-date {
+  gap: 0.25rem;
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+}
+
+.kanban-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.kanban-label {
+  padding: 0.2rem 0.45rem;
+  border-radius: var(--radius-sm);
+  background: rgba(239, 232, 222, 0.1);
+  color: #e9dfd2;
+  font-size: 0.67rem;
+}
+
+.kanban-assignees {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+}
+
+.assignee-avatar {
+  display: grid;
+  width: 1.45rem;
+  height: 1.45rem;
+  place-items: center;
+  margin-right: -0.45rem;
+  border: 2px solid #111b2c;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: white;
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.kanban-empty,
+.kanban-no-results,
+.kanban-sync {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.kanban-empty {
+  margin: 0;
+  padding: 2rem 0.5rem;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-lg);
+}
+
+.kanban-error,
+.kanban-sync,
+.kanban-back-link {
+  display: block;
+  width: min(100%, 1600px);
+  margin: 0 auto 0.75rem;
+}
+
+.kanban-back-link {
+  margin-top: 0.5rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 900px) {
+  .kanban-toolbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kanban-board {
+    grid-template-columns: repeat(4, minmax(250px, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .kanban-page-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .kanban-create-button {
+    width: 100%;
+  }
+
+  .kanban-toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .kanban-board {
+    grid-template-columns: repeat(4, minmax(82vw, 1fr));
+    gap: 0.7rem;
+  }
+
+  .kanban-column {
+    min-height: 350px;
+  }
+}

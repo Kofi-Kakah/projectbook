@@ -196,6 +196,11 @@ class TaskSubtaskCreateSerializer(serializers.Serializer):
                 description=validated_data['description'],
                 priority=validated_data['priority'],
                 key=f'{prefix}-{sequence}',
+                position=Task.objects.filter(
+                    project=parent.project,
+                    status=Task.Status.TODO,
+                    deleted_at__isnull=True,
+                ).count(),
                 created_by=self.context['request'].user,
             )
             TaskActivity.objects.create(
@@ -226,6 +231,7 @@ class TaskSerializer(serializers.ModelSerializer):
         child=serializers.CharField(max_length=50),
         required=False,
     )
+    assignees = serializers.SerializerMethodField()
 
     class Meta:
         model = Task
@@ -238,10 +244,12 @@ class TaskSerializer(serializers.ModelSerializer):
             'key',
             'description',
             'status',
+            'position',
             'priority',
             'start_date',
             'due_date',
             'labels',
+            'assignees',
             'created_by',
             'created_at',
             'updated_at',
@@ -250,10 +258,26 @@ class TaskSerializer(serializers.ModelSerializer):
             'id',
             'project',
             'key',
+            'position',
             'created_by',
             'created_at',
             'updated_at',
         )
+
+    def get_assignees(self, obj):
+        assignments = getattr(obj, '_prefetched_objects_cache', {}).get(
+            'assignees'
+        )
+        if assignments is None:
+            assignments = obj.assignees.select_related('user').all()
+        return [
+            {
+                'user': str(assignment.user_id),
+                'username': assignment.user.username,
+            }
+            for assignment in assignments
+        ]
+
 
     def validate(self, attrs):
         start_date = attrs.get(
@@ -302,6 +326,11 @@ class TaskSerializer(serializers.ModelSerializer):
             **validated_data,
             project=project,
             key=f'{prefix}-{sequence}',
+            position=Task.objects.filter(
+                project=project,
+                status=validated_data.get('status', Task.Status.TODO),
+                deleted_at__isnull=True,
+            ).count(),
             created_by=self.context['request'].user,
         )
         TaskActivity.objects.create(
@@ -312,7 +341,9 @@ class TaskSerializer(serializers.ModelSerializer):
         )
         return task
 
+
     def update(self, instance, validated_data):
+        previous_status = instance.status
         old_values = {
             field: getattr(instance, field)
             for field in (
@@ -327,6 +358,16 @@ class TaskSerializer(serializers.ModelSerializer):
         }
         with transaction.atomic():
             task = super().update(instance, validated_data)
+            if task.status != previous_status:
+                last_position = Task.objects.filter(
+                    project=task.project,
+                    status=task.status,
+                    deleted_at__isnull=True,
+                ).exclude(pk=task.pk).order_by('-position').values_list(
+                    'position', flat=True,
+                ).first()
+                task.position = (last_position + 1) if last_position is not None else 0
+                task.save(update_fields=('position', 'updated_at'))
             changes = {
                 field: {
                     'from': (
@@ -351,3 +392,8 @@ class TaskSerializer(serializers.ModelSerializer):
                     changes=changes,
                 )
         return task
+
+
+class TaskMoveSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=Task.Status)
+    position = serializers.IntegerField(min_value=0)

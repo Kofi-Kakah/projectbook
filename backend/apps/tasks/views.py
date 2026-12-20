@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -23,6 +24,7 @@ from .serializers import (
     TaskAssigneeSerializer,
     TaskDependencyCreateSerializer,
     TaskDependencySerializer,
+    TaskMoveSerializer,
     TaskSerializer,
     TaskSubtaskCreateSerializer,
 )
@@ -39,7 +41,7 @@ class TaskListCreateView(ListCreateAPIView):
             'project',
             'project__organization',
             'created_by',
-        )
+        ).prefetch_related('assignees__user')
         project_id = self.request.query_params.get('project_id')
         if project_id:
             project = get_object_or_404(Project, pk=project_id)
@@ -79,7 +81,9 @@ class TaskListCreateView(ListCreateAPIView):
             ) | queryset.filter(
                 description__icontains=search,
             )
-
+        assignee_id = self.request.query_params.get('assignee_id')
+        if assignee_id:
+            queryset = queryset.filter(assignees__user_id=assignee_id)
         ordering = self.request.query_params.get('ordering')
         allowed_ordering = {
             'created_at',
@@ -90,9 +94,22 @@ class TaskListCreateView(ListCreateAPIView):
             '-priority',
             'title',
             '-title',
+            'position',
         }
         if ordering in allowed_ordering:
-            queryset = queryset.order_by(ordering)
+            if ordering == 'position':
+                queryset = queryset.order_by('status', 'position', 'created_at')
+            else:
+                queryset = queryset.order_by(ordering)
+        labels = self.request.query_params.get('labels')
+        if labels:
+            requested_labels = {
+                label.strip() for label in labels.split(',') if label.strip()
+            }
+            queryset = [
+                task for task in queryset
+                if requested_labels.issubset(set(task.labels))
+            ]
         return queryset
 
     @enforce_csrf
@@ -149,6 +166,79 @@ class TaskDetailView(APIView):
             changes={'deleted_at': task.deleted_at.isoformat()},
         )
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TaskMoveView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @enforce_csrf
+    def post(self, request, task_id):
+        with transaction.atomic():
+            task = get_task_or_404(task_id)
+            membership = require_member(
+                task.project.organization,
+                request.user,
+            )
+            require_task_access(task, membership)
+            require_task_management(task, membership)
+            serializer = TaskMoveSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+
+            # Serialize simultaneous moves within a project, then pack each
+            # affected status into contiguous positions.
+            list(
+                Task.objects.select_for_update()
+                .filter(project=task.project, deleted_at__isnull=True)
+                .values_list('id', flat=True)
+            )
+            old_status = task.status
+            old_position = task.position
+            new_status = serializer.validated_data['status']
+            target_position = serializer.validated_data['position']
+            statuses = {old_status, new_status}
+            groups = {}
+            for status_value in statuses:
+                groups[status_value] = list(
+                    Task.objects.filter(
+                        project=task.project,
+                        status=status_value,
+                        deleted_at__isnull=True,
+                    ).exclude(pk=task.pk).order_by('position', 'created_at', 'id')
+                )
+
+            target = groups[new_status]
+            target.insert(min(target_position, len(target)), task)
+            if old_status == new_status:
+                groups[old_status] = target
+
+            now = timezone.now()
+            for status_value, group in groups.items():
+                for position, item in enumerate(group):
+                    if item.status != status_value or item.position != position:
+                        item.status = status_value
+                        item.position = position
+                        item.updated_at = now
+                        item.save(update_fields=(
+                            'status', 'position', 'updated_at'
+                        ))
+
+            task.refresh_from_db()
+            if old_status != task.status or old_position != task.position:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=request.user,
+                    action='moved',
+                    changes={
+                        'status': {'from': old_status, 'to': task.status},
+                        'position': {
+                            'from': old_position,
+                            'to': task.position,
+                        },
+                    },
+                )
+
+        task = Task.objects.prefetch_related('assignees__user').get(pk=task.pk)
+        return Response(TaskSerializer(task, context={'request': request}).data)
 
 
 class TaskActivityListView(ListAPIView):

@@ -597,9 +597,11 @@ Supports:
 
 - `status`
 - `priority`
+- `assignee_id`
+- `labels` (comma-separated; a task must match every requested label)
 - `search`
 - `ordering` (`created_at`, `due_date`, `priority`, or `title`, optionally
-  prefixed with `-`)
+  prefixed with `-`; `position` sorts by status column and board order)
 
 ### Create task
 
@@ -622,6 +624,22 @@ Request:
 
 Task keys are generated from the project key and a sequence number.
 
+### Move or reorder a task
+
+`POST /api/v1/tasks/{task_id}/move/`
+
+```json
+{
+  "status": "in_progress",
+  "position": 2
+}
+```
+
+The status must be one of `todo`, `in_progress`, `in_review`, or
+`completed`. Position is a zero-based index in the destination status
+column. The server reindexes affected tasks atomically and records a task
+activity entry. Only task managers may move tasks.
+
 ### Retrieve or update task
 
 `GET /api/v1/tasks/{task_id}/`
@@ -629,7 +647,8 @@ Task keys are generated from the project key and a sequence number.
 `PATCH /api/v1/tasks/{task_id}/`
 
 Updates may include title, description, status, priority, dates, and labels.
-Due date cannot precede start date.
+Due date cannot precede start date. Responses include `position`, the nullable
+`parent_task` UUID, and an `assignees` array containing user IDs and usernames.
 
 ### Delete task
 

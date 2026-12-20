@@ -204,6 +204,7 @@ organization/deadline indexes support project filtering.
 | `key` | String | Unique within one project |
 | `description` | Text | Optional |
 | `status` | Enum | `todo`, `in_progress`, `in_review`, or `completed` |
+| `position` | Non-negative integer | Position within the task's project and status column; defaults to 0 |
 | `priority` | Enum | `low`, `medium`, `high`, or `urgent` |
 | `start_date` | Date | Nullable |
 | `due_date` | Date | Nullable; cannot precede start date |
@@ -211,8 +212,9 @@ organization/deadline indexes support project filtering.
 | `created_by` | Foreign key | Nullable user reference |
 | `deleted_at` | DateTime | Nullable soft-delete timestamp |
 
-The project/key pair is unique. Project/status, project/priority, and
-project/due-date indexes support task filtering and sorting.
+The project/key pair is unique. Project/status, project/status/position,
+project/priority, and project/due-date indexes support task filtering and
+board ordering.
 Subtasks use the explicit `parent_task` relationship and must be created
 through a parent task in the same project. Prerequisite ordering is modeled
 separately by `TaskDependency`.

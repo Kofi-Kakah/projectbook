@@ -75,14 +75,20 @@ export type TaskPriority =
 export interface Task {
   id: string
   project: string
+  parent_task: string | null
   title: string
   key: string
   description: string
   status: TaskStatus
+  position: number
   priority: TaskPriority
   start_date: string | null
   due_date: string | null
   labels: string[]
+  assignees: Array<{
+    user: string
+    username: string
+  }>
   created_by: string
   created_at: string
   updated_at: string

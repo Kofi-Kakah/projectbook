@@ -440,3 +440,63 @@ class TaskManagementAPITests(APITestCase):
 
         child.refresh_from_db()
         self.assertIsNone(child.parent_task)
+
+    def test_move_task_updates_status_and_position(self):
+        first = Task.objects.create(
+            project=self.project,
+            title='First task',
+            key='WEB-1',
+            position=0,
+            created_by=self.owner,
+        )
+        second = Task.objects.create(
+            project=self.project,
+            title='Second task',
+            key='WEB-2',
+            position=1,
+            created_by=self.owner,
+        )
+        third = Task.objects.create(
+            project=self.project,
+            title='Third task',
+            key='WEB-3',
+            position=2,
+            created_by=self.owner,
+        )
+
+        response = self.client.post(
+            f'/api/v1/tasks/{second.id}/move/',
+            {'status': Task.Status.COMPLETED, 'position': 0},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['status'], Task.Status.COMPLETED)
+        self.assertEqual(response.data['position'], 0)
+        first.refresh_from_db()
+        third.refresh_from_db()
+        self.assertEqual(first.position, 0)
+        self.assertEqual(third.position, 1)
+        self.assertTrue(TaskActivity.objects.filter(
+            task=second,
+            action='moved',
+        ).exists())
+
+    def test_non_manager_cannot_move_tasks(self):
+        task = Task.objects.create(
+            project=self.project,
+            title='Move protected task',
+            key='WEB-1',
+            created_by=self.owner,
+        )
+        self.client.force_authenticate(user=self.member)
+
+        response = self.client.post(
+            f'/api/v1/tasks/{task.id}/move/',
+            {'status': Task.Status.IN_PROGRESS, 'position': 0},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

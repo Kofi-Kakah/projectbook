@@ -18,15 +18,25 @@ export async function listTasks(
     ordering?: string
   },
 ): Promise<Task[]> {
-  const response = await apiClient.get<{
-    results: Task[]
-  }>('/tasks/', {
-    params: {
-      project_id: projectId,
-      ...params,
-    },
-  })
-  return response.data.results
+  const tasks: Task[] = []
+  let page = 1
+  let hasNextPage = true
+  while (hasNextPage) {
+    const response = await apiClient.get<{
+      next: string | null
+      results: Task[]
+    }>('/tasks/', {
+      params: {
+        project_id: projectId,
+        ...params,
+        page,
+      },
+    })
+    tasks.push(...response.data.results)
+    hasNextPage = Boolean(response.data.next)
+    page += 1
+  }
+  return tasks
 }
 
 export async function createTask(
@@ -50,6 +60,19 @@ export async function updateTask(
   const response = await apiClient.patch<Task>(
     `/tasks/${taskId}/`,
     payload,
+  )
+  return response.data
+}
+
+export async function moveTask(
+  taskId: string,
+  status: Task['status'],
+  position: number,
+): Promise<Task> {
+  await ensureCsrfToken()
+  const response = await apiClient.post<Task>(
+    `/tasks/${taskId}/move/`,
+    { status, position },
   )
   return response.data
 }

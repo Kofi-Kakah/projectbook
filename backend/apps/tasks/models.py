@@ -37,6 +37,7 @@ class Task(UUIDTimeStampedModel):
         choices=Status,
         default=Status.TODO,
     )
+    position = models.PositiveIntegerField(default=0)
     priority = models.CharField(
         max_length=20,
         choices=Priority,
@@ -62,6 +63,10 @@ class Task(UUIDTimeStampedModel):
             ),
         ]
         indexes = [
+            models.Index(
+                fields=('project', 'status', 'position'),
+                name='task_board_order_idx',
+            ),
             models.Index(
                 fields=('project', 'status'),
                 name='task_project_status_idx',
