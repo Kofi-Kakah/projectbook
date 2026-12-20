@@ -4,6 +4,7 @@ import type {
   Task,
   TaskActivity,
   TaskAssignee,
+  TaskDependency,
   TaskCreatePayload,
   TaskUpdatePayload,
 } from '../types/project'
@@ -96,4 +97,60 @@ export async function removeTaskAssignee(
   await apiClient.delete(
     `/tasks/${taskId}/assignees/${userId}/`,
   )
+}
+
+export async function listTaskDependencies(
+  taskId: string,
+): Promise<TaskDependency[]> {
+  const response = await apiClient.get<{
+    results: TaskDependency[]
+  }>(`/tasks/${taskId}/dependencies/`)
+  return response.data.results
+}
+
+export async function addTaskDependency(
+  taskId: string,
+  dependsOnId: string,
+): Promise<TaskDependency> {
+  await ensureCsrfToken()
+  const response = await apiClient.post<TaskDependency>(
+    `/tasks/${taskId}/dependencies/`,
+    { depends_on_id: dependsOnId },
+  )
+  return response.data
+}
+
+export async function removeTaskDependency(
+  taskId: string,
+  dependsOnId: string,
+): Promise<void> {
+  await ensureCsrfToken()
+  await apiClient.delete(
+    `/tasks/${taskId}/dependencies/${dependsOnId}/`,
+  )
+}
+
+export async function listTaskSubtasks(
+  taskId: string,
+): Promise<Task[]> {
+  const response = await apiClient.get<{
+    results: Task[]
+  }>(`/tasks/${taskId}/subtasks/`)
+  return response.data.results
+}
+
+export async function createTaskSubtask(
+  taskId: string,
+  payload: {
+    title: string
+    description: string
+    priority: Task['priority']
+  },
+): Promise<Task> {
+  await ensureCsrfToken()
+  const response = await apiClient.post<Task>(
+    `/tasks/${taskId}/subtasks/`,
+    payload,
+  )
+  return response.data
 }

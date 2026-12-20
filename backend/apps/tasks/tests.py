@@ -8,7 +8,7 @@ from rest_framework.test import APITestCase
 from apps.organizations.models import Organization, OrganizationMember
 from apps.projects.models import Project, ProjectMember
 
-from .models import Task, TaskActivity, TaskAssignee
+from .models import Task, TaskActivity, TaskAssignee, TaskDependency
 
 User = get_user_model()
 
@@ -319,3 +319,124 @@ class TaskManagementAPITests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_create_dependency_and_reject_cycle(self):
+        first = Task.objects.create(
+            project=self.project,
+            title='First task',
+            key='WEB-1',
+            created_by=self.owner,
+        )
+        second = Task.objects.create(
+            project=self.project,
+            title='Second task',
+            key='WEB-2',
+            created_by=self.owner,
+        )
+
+        response = self.client.post(
+            f'/api/v1/tasks/{second.id}/dependencies/',
+            {'depends_on_id': str(first.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(TaskDependency.objects.filter(
+            task=second,
+            depends_on=first,
+        ).exists())
+
+        cycle_response = self.client.post(
+            f'/api/v1/tasks/{first.id}/dependencies/',
+            {'depends_on_id': str(second.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+        self.assertEqual(
+            cycle_response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_dependency_must_be_in_same_project(self):
+        other_project = Project.objects.create(
+            organization=self.organization,
+            name='Other project',
+            key='OTHER',
+            created_by=self.owner,
+        )
+        task = Task.objects.create(
+            project=self.project,
+            title='First task',
+            key='WEB-1',
+            created_by=self.owner,
+        )
+        other_task = Task.objects.create(
+            project=other_project,
+            title='Other task',
+            key='OTHER-1',
+            created_by=self.owner,
+        )
+
+        response = self.client.post(
+            f'/api/v1/tasks/{task.id}/dependencies/',
+            {'depends_on_id': str(other_task.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_create_subtask_and_list_subtasks(self):
+        parent = Task.objects.create(
+            project=self.project,
+            title='Parent task',
+            key='WEB-1',
+            created_by=self.owner,
+        )
+
+        response = self.client.post(
+            f'/api/v1/tasks/{parent.id}/subtasks/',
+            {
+                'title': 'Child task',
+                'description': 'Child description',
+                'priority': Task.Priority.HIGH,
+            },
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        child = Task.objects.get(pk=response.data['id'])
+        self.assertEqual(response.data['parent_task'], str(parent.id))
+        self.assertEqual(child.parent_task, parent)
+        self.assertFalse(TaskDependency.objects.filter(
+            task=child,
+            depends_on=parent,
+        ).exists())
+
+        list_response = self.client.get(
+            f'/api/v1/tasks/{parent.id}/subtasks/'
+        )
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(list_response.data['count'], 1)
+
+    def test_deleting_parent_detaches_subtask(self):
+        parent = Task.objects.create(
+            project=self.project,
+            title='Parent task',
+            key='WEB-1',
+            created_by=self.owner,
+        )
+        child = Task.objects.create(
+            project=self.project,
+            parent_task=parent,
+            title='Child task',
+            key='WEB-2',
+            created_by=self.owner,
+        )
+
+        parent.delete()
+
+        child.refresh_from_db()
+        self.assertIsNone(child.parent_task)

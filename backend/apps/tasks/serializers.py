@@ -11,7 +11,7 @@ from apps.projects.permissions import (
     require_project_management,
 )
 
-from .models import Task, TaskActivity, TaskAssignee
+from .models import Task, TaskActivity, TaskAssignee, TaskDependency
 
 User = get_user_model()
 
@@ -90,11 +90,133 @@ class TaskAssigneeCreateSerializer(serializers.Serializer):
         return assignee
 
 
+class TaskDependencySerializer(serializers.ModelSerializer):
+    task = serializers.UUIDField(source='task_id', read_only=True)
+    depends_on = serializers.UUIDField(
+        source='depends_on_id',
+        read_only=True,
+    )
+
+    class Meta:
+        model = TaskDependency
+        fields = (
+            'id',
+            'task',
+            'depends_on',
+            'created_at',
+            'updated_at',
+        )
+        read_only_fields = fields
+
+
+class TaskDependencyCreateSerializer(serializers.Serializer):
+    depends_on_id = serializers.UUIDField()
+
+    def validate_depends_on_id(self, value):
+        task = self.context['task']
+        depends_on = Task.objects.filter(
+            pk=value,
+            project=task.project,
+            deleted_at__isnull=True,
+        ).first()
+        if not depends_on:
+            raise serializers.ValidationError(
+                'Dependency task does not exist in this project.'
+            )
+        if depends_on.pk == task.pk:
+            raise serializers.ValidationError(
+                'A task cannot depend on itself.'
+            )
+        if TaskDependency.objects.filter(
+            task=task,
+            depends_on=depends_on,
+        ).exists():
+            raise serializers.ValidationError(
+                'This dependency already exists.'
+            )
+        if dependency_reaches(depends_on, task):
+            raise serializers.ValidationError(
+                'This dependency would create a cycle.'
+            )
+        self._depends_on = depends_on
+        return value
+
+    def create(self, validated_data):
+        return TaskDependency.objects.create(
+            task=self.context['task'],
+            depends_on=self._depends_on,
+        )
+
+
+def dependency_reaches(start, target):
+    stack = [start]
+    visited = set()
+    while stack:
+        current = stack.pop()
+        if current.pk == target.pk:
+            return True
+        if current.pk in visited:
+            continue
+        visited.add(current.pk)
+        stack.extend(
+            dependency.depends_on
+            for dependency in current.dependencies.select_related(
+                'depends_on'
+            )
+        )
+    return False
+
+
+class TaskSubtaskCreateSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=200)
+    description = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default='',
+    )
+    priority = serializers.ChoiceField(
+        choices=Task.Priority,
+        default=Task.Priority.MEDIUM,
+    )
+
+    def create(self, validated_data):
+        parent = self.context['task']
+        prefix = parent.key[:20]
+        sequence = 1
+        while Task.objects.filter(
+            project=parent.project,
+            key=f'{prefix}-{sequence}',
+        ).exists():
+            sequence += 1
+        with transaction.atomic():
+            subtask = Task.objects.create(
+                project=parent.project,
+                parent_task=parent,
+                title=validated_data['title'],
+                description=validated_data['description'],
+                priority=validated_data['priority'],
+                key=f'{prefix}-{sequence}',
+                created_by=self.context['request'].user,
+            )
+            TaskActivity.objects.create(
+                task=subtask,
+                actor=self.context['request'].user,
+                action='created',
+                changes={'title': subtask.title, 'parent': str(parent.id)},
+            )
+        return subtask
+
+
 class TaskSerializer(serializers.ModelSerializer):
     project_id = serializers.UUIDField(write_only=True)
     project = serializers.UUIDField(
         source='project_id',
         read_only=True,
+    )
+    parent_task = serializers.UUIDField(
+        source='parent_task_id',
+        read_only=True,
+        allow_null=True,
     )
     created_by = serializers.UUIDField(
         source='created_by_id',
@@ -111,6 +233,7 @@ class TaskSerializer(serializers.ModelSerializer):
             'id',
             'project',
             'project_id',
+            'parent_task',
             'title',
             'key',
             'description',

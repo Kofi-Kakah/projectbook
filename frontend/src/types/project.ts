@@ -128,6 +128,14 @@ export interface TaskAssignee {
   updated_at: string
 }
 
+export interface TaskDependency {
+  id: string
+  task: string
+  depends_on: string
+  created_at: string
+  updated_at: string
+}
+
 export type ProjectMemberRole =
   | 'project_manager'
   | 'member'

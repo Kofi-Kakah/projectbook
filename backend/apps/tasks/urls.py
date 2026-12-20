@@ -4,8 +4,11 @@ from .views import (
     TaskActivityListView,
     TaskAssigneeDetailView,
     TaskAssigneeListCreateView,
+    TaskDependencyDetailView,
+    TaskDependencyListCreateView,
     TaskDetailView,
     TaskListCreateView,
+    TaskSubtaskListCreateView,
 )
 
 urlpatterns = [
@@ -29,5 +32,20 @@ urlpatterns = [
         '<uuid:task_id>/assignees/<uuid:user_id>/',
         TaskAssigneeDetailView.as_view(),
         name='task-assignee-detail',
+    ),
+    path(
+        '<uuid:task_id>/dependencies/',
+        TaskDependencyListCreateView.as_view(),
+        name='task-dependencies',
+    ),
+    path(
+        '<uuid:task_id>/dependencies/<uuid:depends_on_id>/',
+        TaskDependencyDetailView.as_view(),
+        name='task-dependency-detail',
+    ),
+    path(
+        '<uuid:task_id>/subtasks/',
+        TaskSubtaskListCreateView.as_view(),
+        name='task-subtasks',
     ),
 ]

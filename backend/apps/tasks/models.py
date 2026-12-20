@@ -22,6 +22,13 @@ class Task(UUIDTimeStampedModel):
         on_delete=models.CASCADE,
         related_name='tasks',
     )
+    parent_task = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        related_name='subtasks',
+        blank=True,
+        null=True,
+    )
     title = models.CharField(max_length=200)
     key = models.CharField(max_length=30)
     description = models.TextField(blank=True)
@@ -124,3 +131,32 @@ class TaskAssignee(UUIDTimeStampedModel):
 
     def __str__(self):
         return f'{self.user.email} - {self.task.key}'
+
+
+class TaskDependency(UUIDTimeStampedModel):
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name='dependencies',
+    )
+    depends_on = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name='dependents',
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=('task', 'depends_on'),
+                name='unique_task_dependency',
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(task=models.F('depends_on')),
+                name='task_dependency_not_self',
+            ),
+        ]
+        ordering = ('task', 'created_at')
+
+    def __str__(self):
+        return f'{self.task.key} depends on {self.depends_on.key}'

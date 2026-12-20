@@ -4,11 +4,17 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import {
   addTaskAssignee,
+  addTaskDependency,
+  createTaskSubtask,
   deleteTask,
   getTask,
   listTaskActivities,
   listTaskAssignees,
+  listTaskDependencies,
+  listTaskSubtasks,
+  listTasks,
   removeTaskAssignee,
+  removeTaskDependency,
   updateTask,
 } from '../../services/tasks'
 import { listProjectMembers } from '../../services/projects'
@@ -17,6 +23,7 @@ import type {
   Task,
   TaskActivity,
   TaskAssignee,
+  TaskDependency,
   TaskPriority,
   TaskStatus,
 } from '../../types/project'
@@ -48,6 +55,13 @@ export function TaskDetailPage() {
   const [projectMembers, setProjectMembers] = useState<
     ProjectMember[]
   >([])
+  const [dependencies, setDependencies] = useState<
+    TaskDependency[]
+  >([])
+  const [subtasks, setSubtasks] = useState<Task[]>([])
+  const [availableTasks, setAvailableTasks] = useState<Task[]>([])
+  const [dependencyId, setDependencyId] = useState('')
+  const [subtaskTitle, setSubtaskTitle] = useState('')
   const [selectedAssignee, setSelectedAssignee] = useState('')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -63,18 +77,27 @@ export function TaskDetailPage() {
       listTaskActivities(taskId),
       listTaskAssignees(taskId),
       listProjectMembers(projectId),
+      listTaskDependencies(taskId),
+      listTaskSubtasks(taskId),
+      listTasks(projectId),
     ])
       .then(([
         taskResult,
         activitiesResult,
         assigneesResult,
         projectMembersResult,
+        dependenciesResult,
+        subtasksResult,
+        availableTasksResult,
       ]) => {
         if (active) {
           setTask(taskResult)
           setActivities(activitiesResult)
           setAssignees(assigneesResult)
           setProjectMembers(projectMembersResult)
+          setDependencies(dependenciesResult)
+          setSubtasks(subtasksResult)
+          setAvailableTasks(availableTasksResult)
         }
       })
       .catch((loadError) => {
@@ -86,6 +109,69 @@ export function TaskDetailPage() {
       active = false
     }
   }, [projectId, taskId])
+
+  async function onAddDependency() {
+    if (!taskId || !dependencyId) {
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    setSuccess('')
+    try {
+      await addTaskDependency(taskId, dependencyId)
+      setDependencyId('')
+      setSuccess('Task dependency added.')
+      setDependencies(await listTaskDependencies(taskId))
+      setActivities(await listTaskActivities(taskId))
+    } catch (dependencyError) {
+      setError(getErrorMessage(dependencyError))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function onRemoveDependency(dependency: TaskDependency) {
+    if (!taskId) {
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    setSuccess('')
+    try {
+      await removeTaskDependency(taskId, dependency.depends_on)
+      setSuccess('Task dependency removed.')
+      setDependencies(await listTaskDependencies(taskId))
+      setActivities(await listTaskActivities(taskId))
+    } catch (dependencyError) {
+      setError(getErrorMessage(dependencyError))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function onCreateSubtask() {
+    if (!taskId || !subtaskTitle.trim()) {
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    setSuccess('')
+    try {
+      await createTaskSubtask(taskId, {
+        title: subtaskTitle,
+        description: '',
+        priority: 'medium',
+      })
+      setSubtaskTitle('')
+      setSuccess('Subtask created.')
+      setSubtasks(await listTaskSubtasks(taskId))
+      setActivities(await listTaskActivities(taskId))
+    } catch (subtaskError) {
+      setError(getErrorMessage(subtaskError))
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   async function reloadAssignees() {
     if (!taskId) {
@@ -287,6 +373,110 @@ export function TaskDetailPage() {
                 onClick={() => void onRemoveAssignee(assignee)}
               >
                 Remove
+              </button>
+            </article>
+          ))}
+        </div>
+
+        <h2>Dependencies</h2>
+        <label className="label" htmlFor="task-dependency">
+          Depends on task
+        </label>
+        <select
+          id="task-dependency"
+          className="input"
+          value={dependencyId}
+          disabled={submitting}
+          onChange={(event) => setDependencyId(event.target.value)}
+        >
+          <option value="">Choose a task</option>
+          {availableTasks
+            .filter(
+              (availableTask) =>
+                availableTask.id !== task.id &&
+                !dependencies.some(
+                  (dependency) =>
+                    dependency.depends_on === availableTask.id,
+                ),
+            )
+            .map((availableTask) => (
+              <option key={availableTask.id} value={availableTask.id}>
+                {availableTask.key} - {availableTask.title}
+              </option>
+            ))}
+        </select>
+        <button
+          className="btn btn-primary auth-submit"
+          type="button"
+          disabled={submitting || !dependencyId}
+          onClick={() => void onAddDependency()}
+        >
+          Add dependency
+        </button>
+
+        <div className="member-list">
+          {dependencies.map((dependency) => {
+            const dependencyTask = availableTasks.find(
+              (availableTask) =>
+                availableTask.id === dependency.depends_on,
+            )
+            return (
+              <article className="member-row" key={dependency.id}>
+                <div>
+                  <strong>
+                    {dependencyTask?.key ?? dependency.depends_on}
+                  </strong>
+                  <span>{dependencyTask?.title ?? 'Task dependency'}</span>
+                </div>
+                <button
+                  className="btn btn-danger"
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void onRemoveDependency(dependency)}
+                >
+                  Remove
+                </button>
+              </article>
+            )
+          })}
+        </div>
+
+        <h2>Subtasks</h2>
+        <label className="label" htmlFor="subtask-title">
+          Subtask title
+        </label>
+        <input
+          id="subtask-title"
+          className="input"
+          value={subtaskTitle}
+          onChange={(event) => setSubtaskTitle(event.target.value)}
+        />
+        <button
+          className="btn btn-primary auth-submit"
+          type="button"
+          disabled={submitting || !subtaskTitle.trim()}
+          onClick={() => void onCreateSubtask()}
+        >
+          Create subtask
+        </button>
+
+        <div className="member-list">
+          {subtasks.map((subtask) => (
+            <article className="member-row" key={subtask.id}>
+              <div>
+                <strong>{subtask.title}</strong>
+                <span>{subtask.key}</span>
+              </div>
+              <button
+                className="btn btn-secondary"
+                type="button"
+                onClick={() =>
+                  navigate(
+                    `/organizations/${organizationId}/projects/${projectId}/tasks/${subtask.id}`,
+                  )
+                }
+              >
+                Open
               </button>
             </article>
           ))}

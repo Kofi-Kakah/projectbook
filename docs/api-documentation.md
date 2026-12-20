@@ -669,6 +669,44 @@ project. Duplicate assignments return `400 Bad Request`.
 Only task managers can remove assignees. Assignment changes are recorded
 in task activity.
 
+### Task dependencies
+
+`GET /api/v1/tasks/{task_id}/dependencies/` lists prerequisite task IDs.
+
+`POST /api/v1/tasks/{task_id}/dependencies/`
+
+```json
+{
+  "depends_on_id": "prerequisite-task-uuid"
+}
+```
+
+Dependencies must point to active tasks in the same project. Self-links,
+duplicates, cross-project links, and cycles return `400 Bad Request`.
+Task managers can add or remove dependencies.
+
+`DELETE /api/v1/tasks/{task_id}/dependencies/{depends_on_id}/` returns
+`204 No Content`.
+
+### Task subtasks
+
+`GET /api/v1/tasks/{task_id}/subtasks/` lists the task's active direct
+children. Task representations include the nullable `parent_task` UUID.
+
+`POST /api/v1/tasks/{task_id}/subtasks/`
+
+```json
+{
+  "title": "Build the mobile layout",
+  "description": "Implement the responsive design",
+  "priority": "medium"
+}
+```
+
+The new task inherits its parent's project, receives a generated key, and
+stores the parent relationship separately from dependencies. Only task
+managers can create subtasks.
+
 ## Health check
 
 `GET /api/v1/health/`
