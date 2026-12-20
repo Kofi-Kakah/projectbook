@@ -256,7 +256,9 @@ relational database. File objects are not stored in PostgreSQL.
 Indexes on `(organization, deleted_at)` and `(organization, created_at)`
 support tenant file lookups. `is_deleted` is a property derived from
 `deleted_at`. Full model validation requires the uploader to belong to the
-file's organization.
+file's organization. `storage_key` points to the separately stored file
+object under private local storage during development; it does not embed the
+client filename.
 
 `ProjectAttachment` connects a project to a stored file. The `(project,
 file)` pair is unique. Deleting an attachment preserves the file record;

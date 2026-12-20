@@ -42,3 +42,21 @@ Environment-specific settings inherit from `config.settings.base`.
 
 The `DJANGO_SETTINGS_MODULE` environment variable selects the active settings
 module. `manage.py` defaults to development.
+
+## File storage and validation
+
+During development, uploaded file objects are written to the private local
+directory configured by `PRIVATE_FILE_STORAGE_ROOT` (default:
+`backend/private_uploads`). This directory has no public media URL and is
+excluded from Git. Callers receive an organization-scoped random storage key;
+the original filename is metadata and is not used as a disk path.
+
+The files domain validates extension and configured size before storage.
+Images are opened and verified with Pillow, PDF files must have a PDF header,
+DOCX/XLSX files must contain their expected Office archive entries, ZIP files
+must be valid archives, and CSV/TXT files must decode as UTF-8 text. Browser
+MIME declarations are ignored. CSV/TXT have no unique binary signature, so
+their text content is checked instead. Default configurable size limits are
+5 MB for images, 15 MB for documents, and 25 MB for ZIP attachments. The
+upload API and production object storage integration are separate later
+features.

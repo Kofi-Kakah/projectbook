@@ -1,7 +1,14 @@
+import io
+import tempfile
+import zipfile
+
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.test.utils import override_settings
+from PIL import Image
 
 from apps.organizations.models import Organization, OrganizationMember
 from apps.projects.models import Project
@@ -13,6 +20,8 @@ from .models import (
     StoredFile,
     TaskAttachment,
 )
+from .storage import get_private_storage, store_uploaded_file
+from .validators import validate_upload
 
 User = get_user_model()
 
@@ -138,3 +147,112 @@ class FileMetadataModelTests(TestCase):
 
         with self.assertRaises(ValidationError):
             attachment.full_clean()
+
+
+class LocalUploadValidationTests(TestCase):
+    def make_png(self):
+        image = Image.new('RGB', (2, 2), color='blue')
+        buffer = io.BytesIO()
+        image.save(buffer, format='PNG')
+        return buffer.getvalue()
+
+    def make_image(self, image_format):
+        image = Image.new('RGB', (2, 2), color='blue')
+        buffer = io.BytesIO()
+        image.save(buffer, format=image_format)
+        return buffer.getvalue()
+
+    def make_zip(self, members=None):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w') as archive:
+            for name, content in (members or {'readme.txt': 'hello'}).items():
+                archive.writestr(name, content)
+        return buffer.getvalue()
+
+    def test_image_validation_uses_content_signature_not_browser_mime(self):
+        upload = SimpleUploadedFile(
+            'photo.png',
+            self.make_png(),
+            content_type='application/octet-stream',
+        )
+
+        metadata = validate_upload(upload)
+
+        self.assertEqual(metadata.mime_type, 'image/png')
+        self.assertEqual(metadata.extension, 'png')
+        self.assertEqual(upload.tell(), 0)
+
+    def test_mismatched_content_and_extension_are_rejected(self):
+        upload = SimpleUploadedFile('photo.png', b'%PDF-1.7 content')
+
+        with self.assertRaises(ValidationError):
+            validate_upload(upload)
+
+    def test_jpeg_and_webp_signatures_are_verified(self):
+        jpeg = SimpleUploadedFile('photo.jpg', self.make_image('JPEG'))
+        webp = SimpleUploadedFile('photo.webp', self.make_image('WEBP'))
+
+        self.assertEqual(validate_upload(jpeg).mime_type, 'image/jpeg')
+        self.assertEqual(validate_upload(webp).mime_type, 'image/webp')
+
+    def test_docx_requires_office_archive_members(self):
+        valid_docx = self.make_zip({
+            '[Content_Types].xml': '<Types/>',
+            'word/document.xml': '<document/>',
+        })
+        self.assertEqual(
+            validate_upload(SimpleUploadedFile('brief.docx', valid_docx)).mime_type,
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        )
+
+        with self.assertRaises(ValidationError):
+            validate_upload(SimpleUploadedFile('brief.docx', self.make_zip()))
+
+    def test_xlsx_requires_workbook_archive_members(self):
+        workbook = self.make_zip({
+            '[Content_Types].xml': '<Types/>',
+            'xl/workbook.xml': '<workbook/>',
+        })
+
+        self.assertEqual(
+            validate_upload(SimpleUploadedFile('sheet.xlsx', workbook)).mime_type,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+
+    @override_settings(FILE_MAX_DOCUMENT_SIZE=4)
+    def test_document_size_limit_is_enforced(self):
+        with self.assertRaises(ValidationError):
+            validate_upload(SimpleUploadedFile('notes.txt', b'five!'))
+
+    def test_text_and_csv_must_be_utf8_text(self):
+        csv_upload = SimpleUploadedFile('records.csv', b'name,score\nAda,10\n')
+        self.assertEqual(validate_upload(csv_upload).mime_type, 'text/csv')
+
+        with self.assertRaises(ValidationError):
+            validate_upload(SimpleUploadedFile('records.csv', b'\xff\x00'))
+
+    def test_unsupported_extension_and_empty_file_are_rejected(self):
+        with self.assertRaises(ValidationError):
+            validate_upload(SimpleUploadedFile('program.exe', b'MZ payload'))
+        with self.assertRaises(ValidationError):
+            validate_upload(SimpleUploadedFile('empty.txt', b''))
+
+    def test_store_uses_private_random_organization_scoped_key(self):
+        with (
+            tempfile.TemporaryDirectory() as storage_root,
+            override_settings(PRIVATE_FILE_STORAGE_ROOT=storage_root),
+        ):
+            upload = SimpleUploadedFile('photo.png', self.make_png())
+            stored = store_uploaded_file(
+                upload,
+                'ef922e1c-fbca-4c43-9ee4-8b10a289dd30',
+            )
+            storage = get_private_storage()
+
+            self.assertTrue(storage.exists(stored.storage_key))
+            self.assertTrue(stored.storage_key.startswith(
+                'ef922e1c-fbca-4c43-9ee4-8b10a289dd30/'
+            ))
+            self.assertNotIn('photo.png', stored.storage_key)
+            with self.assertRaises(ValueError):
+                storage.url(stored.storage_key)

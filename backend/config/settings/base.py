@@ -154,6 +154,21 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 # Media files
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+PRIVATE_FILE_STORAGE_ROOT = Path(env(
+    'PRIVATE_FILE_STORAGE_ROOT',
+    default=str(BASE_DIR / 'private_uploads'),
+))
+if not PRIVATE_FILE_STORAGE_ROOT.is_absolute():
+    PRIVATE_FILE_STORAGE_ROOT = BASE_DIR / PRIVATE_FILE_STORAGE_ROOT
+FILE_MAX_IMAGE_SIZE = env.int('FILE_MAX_IMAGE_SIZE', default=5 * 1024 * 1024)
+FILE_MAX_DOCUMENT_SIZE = env.int(
+    'FILE_MAX_DOCUMENT_SIZE',
+    default=15 * 1024 * 1024,
+)
+FILE_MAX_ATTACHMENT_SIZE = env.int(
+    'FILE_MAX_ATTACHMENT_SIZE',
+    default=25 * 1024 * 1024,
+)
 
 # Default primary key field type
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
