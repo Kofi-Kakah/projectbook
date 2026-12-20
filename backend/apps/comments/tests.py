@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from apps.activity.models import Activity
 from apps.organizations.models import Organization, OrganizationMember
 from apps.projects.models import Project, ProjectMember
 from apps.tasks.models import Task
@@ -85,6 +86,11 @@ class CommentAPITests(APITestCase):
         self.assertEqual(project_response.data['body'], 'Project discussion')
         self.assertIsNone(project_response.data['task'])
         self.assertEqual(str(task_response.data['task']), str(self.task.id))
+        self.assertTrue(Activity.objects.filter(
+            target_type='comment',
+            target_id=task_response.data['id'],
+            action='comment_created',
+        ).exists())
 
         project_list = self.client.get(
             f'/api/v1/comments/projects/{self.project.id}/comments/'

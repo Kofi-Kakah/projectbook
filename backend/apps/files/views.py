@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.views import enforce_csrf
+from apps.activity.services import record_activity
 from apps.comments.models import Comment
 from apps.comments.permissions import (
     require_comment_access,
@@ -104,6 +105,17 @@ class FileUploadView(APIView):
         )
         serializer.is_valid(raise_exception=True)
         stored_file = serializer.save()
+        record_activity(
+            organization=stored_file.organization,
+            actor=request.user,
+            action='file_uploaded',
+            target_type='file',
+            target_id=stored_file.id,
+            changes={
+                'display_filename': stored_file.display_filename,
+                'file_size': stored_file.file_size,
+            },
+        )
         return Response(
             StoredFileMetadataSerializer(stored_file).data,
             status=status.HTTP_201_CREATED,
@@ -157,10 +169,24 @@ class FileDetailView(APIView):
         require_file_management(stored_file, request.user, membership)
         serializer = StoredFileRenameSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        previous_filename = stored_file.display_filename
         stored_file.display_filename = serializer.validated_data[
             'display_filename'
         ]
         stored_file.save(update_fields=('display_filename', 'updated_at'))
+        record_activity(
+            organization=stored_file.organization,
+            actor=request.user,
+            action='file_renamed',
+            target_type='file',
+            target_id=stored_file.id,
+            changes={
+                'display_filename': {
+                    'from': previous_filename,
+                    'to': stored_file.display_filename,
+                },
+            },
+        )
         return Response(StoredFileMetadataSerializer(stored_file).data)
 
     @enforce_csrf
@@ -168,6 +194,14 @@ class FileDetailView(APIView):
         stored_file = get_authorized_file_record(file_id, request.user)
         membership = require_member(stored_file.organization, request.user)
         require_file_management(stored_file, request.user, membership)
+        record_activity(
+            organization=stored_file.organization,
+            actor=request.user,
+            action='file_deleted',
+            target_type='file',
+            target_id=stored_file.id,
+            changes={'display_filename': stored_file.display_filename},
+        )
         stored_file.deleted_at = timezone.now()
         stored_file.save(update_fields=('deleted_at', 'updated_at'))
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -282,6 +316,19 @@ class ResourceAttachmentListCreateView(ListAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         attachment = serializer.save()
+        resource = self.get_resource_context()[0]
+        record_activity(
+            organization=resource.organization
+            if self.resource_kind == 'project'
+            else resource.project.organization,
+            actor=request.user,
+            action='attachment_added',
+            target_type=f'{self.resource_kind}_attachment',
+            target_id=attachment.id,
+            project=resource if self.resource_kind == 'project' else resource.project,
+            task=resource if self.resource_kind == 'task' else None,
+            changes={'file_id': str(attachment.file_id)},
+        )
         response_serializer = (
             ProjectAttachmentSerializer
             if self.resource_kind == 'project'
@@ -332,6 +379,16 @@ class ResourceAttachmentDetailView(APIView):
                 task=resource,
                 pk=attachment_id,
             )
+        record_activity(
+            organization=organization,
+            actor=request.user,
+            action='attachment_removed',
+            target_type=f'{self.resource_kind}_attachment',
+            target_id=attachment.id,
+            project=resource if self.resource_kind == 'project' else resource.project,
+            task=resource if self.resource_kind == 'task' else None,
+            changes={'file_id': str(attachment.file_id)},
+        )
         attachment.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -399,6 +456,16 @@ class CommentAttachmentListCreateView(ListAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         attachment = serializer.save()
+        record_activity(
+            organization=comment.project.organization,
+            actor=request.user,
+            action='attachment_added',
+            target_type='comment_attachment',
+            target_id=attachment.id,
+            project=comment.project,
+            task=comment.task,
+            changes={'comment_id': str(comment.id), 'file_id': str(attachment.file_id)},
+        )
         return Response(
             CommentAttachmentSerializer(
                 attachment,
@@ -421,6 +488,16 @@ class CommentAttachmentDetailView(APIView):
             content_type=ContentType.objects.get_for_model(Comment),
             object_id=comment.id,
             pk=attachment_id,
+        )
+        record_activity(
+            organization=comment.project.organization,
+            actor=request.user,
+            action='attachment_removed',
+            target_type='comment_attachment',
+            target_id=attachment.id,
+            project=comment.project,
+            task=comment.task,
+            changes={'comment_id': str(comment.id), 'file_id': str(attachment.file_id)},
         )
         attachment.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)

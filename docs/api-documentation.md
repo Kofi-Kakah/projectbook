@@ -373,6 +373,18 @@ Only organization owners and admins can upload a logo.
 Every organization member can list the organization's members. The response
 uses standard pagination.
 
+### Activity feed
+
+`GET /api/v1/organizations/{organization_id}/activity/` returns a paginated
+activity feed. Members see organization-level file events and project or task
+events only for projects they can access. Owners, admins, and organization
+project managers can see all project events in the organization.
+
+Optional filters are `project_id`, `task_id`, `action`, and `target_type`.
+Supplying a project or task requires access to that resource. Feed entries
+include the actor UUID, action, target type and UUID, project/task context,
+structured changes, and creation time.
+
 ### Add an existing user
 
 `POST /api/v1/organizations/{organization_id}/members/`

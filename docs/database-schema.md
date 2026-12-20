@@ -116,6 +116,16 @@ domain models.
 | `analytics` | Read-only organization-scoped queries |
 | `audit_logs` | Organization-scoped security records |
 
+## Unified activity feed
+
+`apps.activity.Activity` stores an organization-scoped timeline entry. It
+optionally points to a project and task, records the actor and action, and
+stores a target type/UUID plus structured change metadata. Project and task
+activity records are mirrored into this feed when created. Comment and file
+operations write feed entries directly. Organization-level file events have
+no project or task link and are visible to organization members; project
+entries are filtered by project access.
+
 ## Custom user model
 
 `apps.accounts.User` is the application-wide authentication user model.

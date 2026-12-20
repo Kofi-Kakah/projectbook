@@ -15,6 +15,7 @@ from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from apps.activity.models import Activity
 from apps.comments.models import Comment
 from apps.organizations.models import Organization, OrganizationMember
 from apps.projects.models import Project, ProjectMember
@@ -444,6 +445,12 @@ class FileUploadAPITests(APITestCase):
         self.assertEqual(stored_file.mime_type, 'image/png')
         self.assertNotIn('storage_key', response.data)
         self.assertTrue(get_private_storage().exists(stored_file.storage_key))
+        self.assertTrue(Activity.objects.filter(
+            organization=self.organization,
+            target_type='file',
+            target_id=stored_file.id,
+            action='file_uploaded',
+        ).exists())
 
     def test_non_member_cannot_upload_to_an_organization(self):
         outsider = User.objects.create_user(
@@ -782,6 +789,12 @@ class FileUploadAPITests(APITestCase):
             list_response.data['results'][0]['file']['id'],
             str(stored_file.id),
         )
+        self.assertTrue(Activity.objects.filter(
+            organization=self.organization,
+            project=self.project,
+            task=self.task,
+            action='attachment_added',
+        ).exists())
 
     def test_duplicate_and_deleted_files_cannot_be_attached(self):
         stored_file = self.create_file(name='same.pdf', extension='pdf')

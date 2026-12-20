@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.views import enforce_csrf
+from apps.activity.services import record_activity
 from apps.organizations.permissions import require_member
 from apps.projects.permissions import get_project_or_404, require_project_access
 from apps.tasks.permissions import get_task_or_404, require_task_access
@@ -65,6 +66,18 @@ class ResourceCommentListCreateView(ListCreateAPIView):
     def post(self, request, *args, **kwargs):
         return self.create(request, *args, **kwargs)
 
+    def perform_create(self, serializer):
+        comment = serializer.save()
+        record_activity(
+            organization=comment.project.organization,
+            actor=self.request.user,
+            action='comment_created',
+            target_type='comment',
+            target_id=comment.id,
+            project=comment.project,
+            task=comment.task,
+        )
+
 
 class ProjectCommentListCreateView(ResourceCommentListCreateView):
     resource_kind = 'project'
@@ -109,6 +122,15 @@ class CommentDetailView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         serializer.instance.refresh_from_db()
+        record_activity(
+            organization=comment.project.organization,
+            actor=request.user,
+            action='comment_updated',
+            target_type='comment',
+            target_id=comment.id,
+            project=comment.project,
+            task=comment.task,
+        )
         return Response(serializer.data)
 
     @enforce_csrf
@@ -118,5 +140,14 @@ class CommentDetailView(APIView):
             request.user,
         )
         require_comment_management(comment, request.user, membership)
+        record_activity(
+            organization=comment.project.organization,
+            actor=request.user,
+            action='comment_deleted',
+            target_type='comment',
+            target_id=comment.id,
+            project=comment.project,
+            task=comment.task,
+        )
         comment.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
