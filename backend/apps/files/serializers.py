@@ -79,7 +79,7 @@ class FileUploadSerializer(serializers.Serializer):
             raise
 
 
-class StoredFileUploadResponseSerializer(serializers.ModelSerializer):
+class StoredFileMetadataSerializer(serializers.ModelSerializer):
     organization = serializers.UUIDField(source='organization_id', read_only=True)
     uploaded_by = serializers.UUIDField(source='uploaded_by_id', read_only=True)
 
@@ -98,5 +98,24 @@ class StoredFileUploadResponseSerializer(serializers.ModelSerializer):
             'updated_at',
         )
         read_only_fields = fields
-import logging
+
+
+class FileListQuerySerializer(serializers.Serializer):
+    organization_id = serializers.UUIDField()
+    search = serializers.CharField(required=False, allow_blank=True)
+    mime_type = serializers.CharField(required=False, allow_blank=True)
+    extension = serializers.CharField(required=False, allow_blank=True)
+    uploaded_by = serializers.UUIDField(required=False)
+    ordering = serializers.ChoiceField(
+        choices=(
+            'created_at',
+            '-created_at',
+            'display_filename',
+            '-display_filename',
+            'file_size',
+            '-file_size',
+        ),
+        required=False,
+        default='-created_at',
+    )
 

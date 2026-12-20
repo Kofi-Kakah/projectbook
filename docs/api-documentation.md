@@ -728,6 +728,24 @@ managers can create subtasks.
 
 ## Files
 
+### List organization files
+
+`GET /api/v1/files/?organization_id={organization_id}`
+
+Requires organization membership and returns active file metadata using
+standard pagination. Optional filters are `search` (original or display
+filename), `mime_type`, `extension`, and `uploaded_by`. `ordering` accepts
+`created_at`, `display_filename`, or `file_size`, optionally prefixed with
+`-` for descending order. The storage key is never returned.
+
+### Get file metadata
+
+`GET /api/v1/files/{file_id}/`
+
+Requires membership in the file's organization. Returns the same metadata
+fields as the upload response. Missing, deleted, or unauthorized files
+return `404 Not Found`.
+
 ### Upload a file
 
 `POST /api/v1/files/upload/`

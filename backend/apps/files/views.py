@@ -1,14 +1,21 @@
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from rest_framework import status
+from rest_framework.generics import ListAPIView
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.views import enforce_csrf
+from apps.organizations.models import Organization
+from apps.organizations.permissions import require_member
 
+from .models import StoredFile
 from .serializers import (
+    FileListQuerySerializer,
     FileUploadSerializer,
-    StoredFileUploadResponseSerializer,
+    StoredFileMetadataSerializer,
 )
 
 
@@ -25,6 +32,52 @@ class FileUploadView(APIView):
         serializer.is_valid(raise_exception=True)
         stored_file = serializer.save()
         return Response(
-            StoredFileUploadResponseSerializer(stored_file).data,
+            StoredFileMetadataSerializer(stored_file).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class FileListView(ListAPIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = StoredFileMetadataSerializer
+
+    def get_queryset(self):
+        filters = FileListQuerySerializer(data=self.request.query_params)
+        filters.is_valid(raise_exception=True)
+        values = filters.validated_data
+        organization = get_object_or_404(
+            Organization,
+            pk=values['organization_id'],
+        )
+        require_member(organization, self.request.user)
+
+        queryset = StoredFile.objects.filter(
+            organization=organization,
+            deleted_at__isnull=True,
+        ).select_related('organization', 'uploaded_by')
+        search = values.get('search', '').strip()
+        if search:
+            queryset = queryset.filter(
+                Q(display_filename__icontains=search)
+                | Q(original_filename__icontains=search)
+            )
+        if mime_type := values.get('mime_type', '').strip():
+            queryset = queryset.filter(mime_type=mime_type)
+        if extension := values.get('extension', '').strip().lower():
+            queryset = queryset.filter(extension=extension)
+        if uploaded_by := values.get('uploaded_by'):
+            queryset = queryset.filter(uploaded_by=uploaded_by)
+        return queryset.order_by(values['ordering'], 'id')
+
+
+class FileDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, file_id):
+        stored_file = get_object_or_404(
+            StoredFile.objects.select_related('organization', 'uploaded_by'),
+            pk=file_id,
+            deleted_at__isnull=True,
+        )
+        require_member(stored_file.organization, request.user)
+        return Response(StoredFileMetadataSerializer(stored_file).data)

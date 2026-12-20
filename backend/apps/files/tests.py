@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.test.utils import override_settings
+from django.utils import timezone
 from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -301,6 +302,22 @@ class FileUploadAPITests(APITestCase):
         image.save(buffer, format='PNG')
         return buffer.getvalue()
 
+    def create_file(self, *, name, extension, uploader=None, deleted_at=None):
+        return StoredFile.objects.create(
+            organization=self.organization,
+            uploaded_by=uploader or self.owner,
+            original_filename=name,
+            display_filename=name,
+            storage_key=f'{self.organization.id}/{name}',
+            file_size=1024,
+            mime_type={
+                'png': 'image/png',
+                'pdf': 'application/pdf',
+            }.get(extension, 'text/plain'),
+            extension=extension,
+            deleted_at=deleted_at,
+        )
+
     def test_member_can_upload_file_and_receive_safe_metadata(self):
         response = self.client.post(
             '/api/v1/files/upload/',
@@ -363,3 +380,65 @@ class FileUploadAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertFalse(StoredFile.objects.exists())
         self.assertEqual(get_private_storage().listdir(''), ([], []))
+
+    def test_member_can_list_active_files_with_filters(self):
+        self.create_file(name='design.pdf', extension='pdf')
+        self.create_file(name='brief.png', extension='png')
+        self.create_file(name='deleted.pdf', extension='pdf', deleted_at=timezone.now())
+
+        response = self.client.get(
+            '/api/v1/files/',
+            {
+                'organization_id': str(self.organization.id),
+                'search': 'design',
+                'mime_type': 'application/pdf',
+                'extension': 'pdf',
+                'uploaded_by': str(self.owner.id),
+                'ordering': 'display_filename',
+            },
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['original_filename'], 'design.pdf')
+        self.assertNotIn('storage_key', response.data['results'][0])
+
+    def test_non_member_cannot_list_or_retrieve_organization_files(self):
+        stored_file = self.create_file(name='design.pdf', extension='pdf')
+        outsider = User.objects.create_user(
+            email='listing-outsider@example.com',
+            username='listing-outsider',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        self.client.force_authenticate(user=outsider)
+
+        list_response = self.client.get(
+            '/api/v1/files/',
+            {'organization_id': str(self.organization.id)},
+        )
+        detail_response = self.client.get(
+            f'/api/v1/files/{stored_file.id}/',
+        )
+
+        self.assertEqual(list_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(detail_response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_file_detail_returns_metadata_and_hides_deleted_files(self):
+        stored_file = self.create_file(name='design.pdf', extension='pdf')
+
+        response = self.client.get(f'/api/v1/files/{stored_file.id}/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['id'], str(stored_file.id))
+        self.assertNotIn('storage_key', response.data)
+
+        stored_file.deleted_at = timezone.now()
+        stored_file.save(update_fields=('deleted_at', 'updated_at'))
+        deleted_response = self.client.get(f'/api/v1/files/{stored_file.id}/')
+        self.assertEqual(deleted_response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_file_list_requires_valid_organization_id(self):
+        response = self.client.get('/api/v1/files/')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
