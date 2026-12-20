@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.generics import ListAPIView
@@ -17,6 +18,43 @@ from .serializers import (
     FileUploadSerializer,
     StoredFileMetadataSerializer,
 )
+from .storage import get_private_storage
+
+PREVIEWABLE_MIME_TYPES = {
+    'application/pdf',
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+}
+
+
+def get_authorized_file(file_id, user):
+    stored_file = get_object_or_404(
+        StoredFile.objects.select_related('organization'),
+        pk=file_id,
+        deleted_at__isnull=True,
+    )
+    require_member(stored_file.organization, user)
+    storage = get_private_storage()
+    if not storage.exists(stored_file.storage_key):
+        raise Http404
+    return stored_file, storage
+
+
+def make_file_response(stored_file, storage, *, as_attachment):
+    try:
+        file_object = storage.open(stored_file.storage_key, 'rb')
+    except OSError as exc:
+        raise Http404 from exc
+    response = FileResponse(
+        file_object,
+        as_attachment=as_attachment,
+        filename=stored_file.display_filename,
+        content_type=stored_file.mime_type or 'application/octet-stream',
+    )
+    response['Cache-Control'] = 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 class FileUploadView(APIView):
@@ -81,3 +119,38 @@ class FileDetailView(APIView):
         )
         require_member(stored_file.organization, request.user)
         return Response(StoredFileMetadataSerializer(stored_file).data)
+
+
+class FileDownloadView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, file_id):
+        stored_file, storage = get_authorized_file(file_id, request.user)
+        return make_file_response(stored_file, storage, as_attachment=True)
+
+
+class FilePreviewView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, file_id):
+        stored_file = get_object_or_404(
+            StoredFile.objects.select_related('organization'),
+            pk=file_id,
+            deleted_at__isnull=True,
+        )
+        require_member(stored_file.organization, request.user)
+        if stored_file.mime_type not in PREVIEWABLE_MIME_TYPES:
+            return Response(
+                {'detail': 'Preview is not supported for this file type.'},
+                status=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            )
+        storage = get_private_storage()
+        if not storage.exists(stored_file.storage_key):
+            raise Http404
+        response = make_file_response(
+            stored_file,
+            storage,
+            as_attachment=False,
+        )
+        response['Content-Security-Policy'] = 'sandbox'
+        return response

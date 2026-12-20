@@ -746,6 +746,23 @@ Requires membership in the file's organization. Returns the same metadata
 fields as the upload response. Missing, deleted, or unauthorized files
 return `404 Not Found`.
 
+### Download a file
+
+`GET /api/v1/files/{file_id}/download/`
+
+Requires membership in the file's organization. The response streams the
+file as an attachment with private no-store caching and `nosniff` enabled.
+Missing, deleted, unauthorized, or missing-from-storage files return
+`404 Not Found`.
+
+### Preview a file
+
+`GET /api/v1/files/{file_id}/preview/`
+
+Requires membership in the file's organization. PDF, PNG, JPG/JPEG, and WEBP
+files are streamed inline with a sandbox content security policy. Unsupported
+file types return `415 Unsupported Media Type`.
+
 ### Upload a file
 
 `POST /api/v1/files/upload/`

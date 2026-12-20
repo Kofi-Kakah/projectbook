@@ -5,6 +5,7 @@ import zipfile
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.test.utils import override_settings
@@ -318,6 +319,24 @@ class FileUploadAPITests(APITestCase):
             deleted_at=deleted_at,
         )
 
+    def create_backed_file(
+        self,
+        *,
+        name,
+        extension,
+        content,
+        mime_type,
+    ):
+        stored_file = self.create_file(name=name, extension=extension)
+        stored_file.mime_type = mime_type
+        stored_file.file_size = len(content)
+        stored_file.save(update_fields=('mime_type', 'file_size', 'updated_at'))
+        get_private_storage().save(
+            stored_file.storage_key,
+            ContentFile(content),
+        )
+        return stored_file
+
     def test_member_can_upload_file_and_receive_safe_metadata(self):
         response = self.client.post(
             '/api/v1/files/upload/',
@@ -420,9 +439,17 @@ class FileUploadAPITests(APITestCase):
         detail_response = self.client.get(
             f'/api/v1/files/{stored_file.id}/',
         )
+        download_response = self.client.get(
+            f'/api/v1/files/{stored_file.id}/download/',
+        )
+        preview_response = self.client.get(
+            f'/api/v1/files/{stored_file.id}/preview/',
+        )
 
         self.assertEqual(list_response.status_code, status.HTTP_404_NOT_FOUND)
         self.assertEqual(detail_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(download_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(preview_response.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_file_detail_returns_metadata_and_hides_deleted_files(self):
         stored_file = self.create_file(name='design.pdf', extension='pdf')
@@ -442,3 +469,60 @@ class FileUploadAPITests(APITestCase):
         response = self.client.get('/api/v1/files/')
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_member_can_download_file_as_attachment(self):
+        stored_file = self.create_backed_file(
+            name='brief.pdf',
+            extension='pdf',
+            content=b'%PDF-1.7 private content',
+            mime_type='application/pdf',
+        )
+
+        response = self.client.get(
+            f'/api/v1/files/{stored_file.id}/download/'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('attachment;', response['Content-Disposition'])
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(b''.join(response.streaming_content), b'%PDF-1.7 private content')
+
+    def test_supported_file_can_be_previewed_inline(self):
+        stored_file = self.create_backed_file(
+            name='brief.pdf',
+            extension='pdf',
+            content=b'%PDF-1.7 preview content',
+            mime_type='application/pdf',
+        )
+
+        response = self.client.get(
+            f'/api/v1/files/{stored_file.id}/preview/'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('inline;', response['Content-Disposition'])
+        self.assertEqual(response['Content-Security-Policy'], 'sandbox')
+        self.assertEqual(b''.join(response.streaming_content), b'%PDF-1.7 preview content')
+
+    def test_unsupported_file_preview_returns_415(self):
+        stored_file = self.create_file(name='notes.txt', extension='txt')
+
+        response = self.client.get(
+            f'/api/v1/files/{stored_file.id}/preview/'
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+        )
+
+    def test_missing_storage_object_returns_404(self):
+        stored_file = self.create_file(name='missing.pdf', extension='pdf')
+
+        response = self.client.get(
+            f'/api/v1/files/{stored_file.id}/download/'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
