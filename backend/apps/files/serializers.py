@@ -119,3 +119,17 @@ class FileListQuerySerializer(serializers.Serializer):
         default='-created_at',
     )
 
+
+class StoredFileRenameSerializer(serializers.Serializer):
+    display_filename = serializers.CharField(
+        max_length=255,
+        trim_whitespace=True,
+    )
+
+    def validate_display_filename(self, value):
+        if any(ord(character) < 32 for character in value):
+            raise serializers.ValidationError(
+                'Filename contains invalid characters.'
+            )
+        return value
+

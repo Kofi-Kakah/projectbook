@@ -1,6 +1,7 @@
 from django.db.models import Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.generics import ListAPIView
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -13,10 +14,12 @@ from apps.organizations.models import Organization
 from apps.organizations.permissions import require_member
 
 from .models import StoredFile
+from .permissions import require_file_management
 from .serializers import (
     FileListQuerySerializer,
     FileUploadSerializer,
     StoredFileMetadataSerializer,
+    StoredFileRenameSerializer,
 )
 from .storage import get_private_storage
 
@@ -29,16 +32,21 @@ PREVIEWABLE_MIME_TYPES = {
 
 
 def get_authorized_file(file_id, user):
+    stored_file = get_authorized_file_record(file_id, user)
+    storage = get_private_storage()
+    if not storage.exists(stored_file.storage_key):
+        raise Http404
+    return stored_file, storage
+
+
+def get_authorized_file_record(file_id, user):
     stored_file = get_object_or_404(
         StoredFile.objects.select_related('organization'),
         pk=file_id,
         deleted_at__isnull=True,
     )
     require_member(stored_file.organization, user)
-    storage = get_private_storage()
-    if not storage.exists(stored_file.storage_key):
-        raise Http404
-    return stored_file, storage
+    return stored_file
 
 
 def make_file_response(stored_file, storage, *, as_attachment):
@@ -112,13 +120,30 @@ class FileDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, file_id):
-        stored_file = get_object_or_404(
-            StoredFile.objects.select_related('organization', 'uploaded_by'),
-            pk=file_id,
-            deleted_at__isnull=True,
-        )
-        require_member(stored_file.organization, request.user)
+        stored_file = get_authorized_file_record(file_id, request.user)
         return Response(StoredFileMetadataSerializer(stored_file).data)
+
+    @enforce_csrf
+    def patch(self, request, file_id):
+        stored_file = get_authorized_file_record(file_id, request.user)
+        membership = require_member(stored_file.organization, request.user)
+        require_file_management(stored_file, request.user, membership)
+        serializer = StoredFileRenameSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        stored_file.display_filename = serializer.validated_data[
+            'display_filename'
+        ]
+        stored_file.save(update_fields=('display_filename', 'updated_at'))
+        return Response(StoredFileMetadataSerializer(stored_file).data)
+
+    @enforce_csrf
+    def delete(self, request, file_id):
+        stored_file = get_authorized_file_record(file_id, request.user)
+        membership = require_member(stored_file.organization, request.user)
+        require_file_management(stored_file, request.user, membership)
+        stored_file.deleted_at = timezone.now()
+        stored_file.save(update_fields=('deleted_at', 'updated_at'))
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class FileDownloadView(APIView):

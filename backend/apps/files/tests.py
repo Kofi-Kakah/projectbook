@@ -337,6 +337,20 @@ class FileUploadAPITests(APITestCase):
         )
         return stored_file
 
+    def create_member(self):
+        member = User.objects.create_user(
+            email='file-member@example.com',
+            username='file-member',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=member,
+            role=OrganizationMember.Role.MEMBER,
+        )
+        return member
+
     def test_member_can_upload_file_and_receive_safe_metadata(self):
         response = self.client.post(
             '/api/v1/files/upload/',
@@ -526,3 +540,96 @@ class FileUploadAPITests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_owner_can_rename_without_changing_original_filename_or_key(self):
+        stored_file = self.create_backed_file(
+            name='brief.pdf',
+            extension='pdf',
+            content=b'%PDF-1.7 content',
+            mime_type='application/pdf',
+        )
+        storage_key = stored_file.storage_key
+
+        response = self.client.patch(
+            f'/api/v1/files/{stored_file.id}/',
+            {'display_filename': '  Final brief.pdf  '},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        stored_file.refresh_from_db()
+        self.assertEqual(stored_file.display_filename, 'Final brief.pdf')
+        self.assertEqual(stored_file.original_filename, 'brief.pdf')
+        self.assertEqual(stored_file.storage_key, storage_key)
+        self.assertTrue(get_private_storage().exists(storage_key))
+
+    def test_uploader_can_rename_file(self):
+        member = self.create_member()
+        stored_file = self.create_file(
+            name='member.txt',
+            extension='txt',
+            uploader=member,
+        )
+        self.client.force_authenticate(user=member)
+
+        response = self.client.patch(
+            f'/api/v1/files/{stored_file.id}/',
+            {'display_filename': 'Renamed.txt'},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['display_filename'], 'Renamed.txt')
+
+    def test_other_member_cannot_rename_or_delete_file(self):
+        member = self.create_member()
+        stored_file = self.create_file(name='brief.pdf', extension='pdf')
+        self.client.force_authenticate(user=member)
+
+        rename_response = self.client.patch(
+            f'/api/v1/files/{stored_file.id}/',
+            {'display_filename': 'Unauthorized.pdf'},
+            format='json',
+            **self.csrf_headers(),
+        )
+        delete_response = self.client.delete(
+            f'/api/v1/files/{stored_file.id}/',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(rename_response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(delete_response.status_code, status.HTTP_403_FORBIDDEN)
+        stored_file.refresh_from_db()
+        self.assertEqual(stored_file.display_filename, 'brief.pdf')
+        self.assertIsNone(stored_file.deleted_at)
+
+    def test_delete_soft_deletes_metadata_and_preserves_storage_object(self):
+        stored_file = self.create_backed_file(
+            name='brief.pdf',
+            extension='pdf',
+            content=b'%PDF-1.7 content',
+            mime_type='application/pdf',
+        )
+        storage_key = stored_file.storage_key
+
+        response = self.client.delete(
+            f'/api/v1/files/{stored_file.id}/',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        stored_file.refresh_from_db()
+        self.assertTrue(stored_file.is_deleted)
+        self.assertTrue(get_private_storage().exists(storage_key))
+        self.assertEqual(
+            self.client.get(f'/api/v1/files/{stored_file.id}/').status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.get(
+                f'/api/v1/files/{stored_file.id}/download/'
+            ).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )

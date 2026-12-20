@@ -755,6 +755,28 @@ file as an attachment with private no-store caching and `nosniff` enabled.
 Missing, deleted, unauthorized, or missing-from-storage files return
 `404 Not Found`.
 
+### Rename a file
+
+`PATCH /api/v1/files/{file_id}/`
+
+```json
+{
+  "display_filename": "Final project brief.pdf"
+}
+```
+
+The uploader or an organization owner/admin may rename a file. The original
+filename and private storage key remain unchanged.
+
+### Delete a file
+
+`DELETE /api/v1/files/{file_id}/`
+
+The uploader or an organization owner/admin may delete a file. Deletion is
+soft and returns `204 No Content`; it hides the file from metadata and
+download endpoints. The stored object is retained, so deleting a shared file
+record does not remove its bytes while attachments may still refer to it.
+
 ### Preview a file
 
 `GET /api/v1/files/{file_id}/preview/`
