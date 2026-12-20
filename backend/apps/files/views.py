@@ -1,6 +1,6 @@
-from django.db.models import Q
 from django.contrib.contenttypes.models import ContentType
-from django.http import FileResponse, Http404
+from django.db.models import Q
+from django.http import FileResponse, Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -38,10 +38,10 @@ from .models import (
 )
 from .permissions import require_file_management
 from .serializers import (
-    FileListQuerySerializer,
     AttachmentCreateSerializer,
     CommentAttachmentCreateSerializer,
     CommentAttachmentSerializer,
+    FileListQuerySerializer,
     FileUploadSerializer,
     ProjectAttachmentSerializer,
     StoredFileMetadataSerializer,
@@ -178,6 +178,16 @@ class FileDownloadView(APIView):
 
     def get(self, request, file_id):
         stored_file, storage = get_authorized_file(file_id, request.user)
+        signed_download = getattr(storage, 'signed_download_url', None)
+        if signed_download:
+            response = HttpResponseRedirect(signed_download(
+                stored_file.storage_key,
+                stored_file.display_filename,
+                stored_file.mime_type or 'application/octet-stream',
+            ))
+            response['Cache-Control'] = 'private, no-store'
+            response['Referrer-Policy'] = 'no-referrer'
+            return response
         return make_file_response(stored_file, storage, as_attachment=True)
 
 

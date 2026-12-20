@@ -1,6 +1,7 @@
 import io
 import tempfile
 import zipfile
+from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
@@ -14,8 +15,8 @@ from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from apps.organizations.models import Organization, OrganizationMember
 from apps.comments.models import Comment
+from apps.organizations.models import Organization, OrganizationMember
 from apps.projects.models import Project, ProjectMember
 from apps.tasks.models import Task
 
@@ -25,7 +26,11 @@ from .models import (
     StoredFile,
     TaskAttachment,
 )
-from .storage import get_private_storage, store_uploaded_file
+from .storage import (
+    PrivateR2Storage,
+    get_private_storage,
+    store_uploaded_file,
+)
 from .validators import validate_upload
 
 User = get_user_model()
@@ -261,6 +266,56 @@ class LocalUploadValidationTests(TestCase):
             self.assertNotIn('photo.png', stored.storage_key)
             with self.assertRaises(ValueError):
                 storage.url(stored.storage_key)
+
+    @override_settings(
+        FILE_STORAGE_BACKEND='r2',
+        AWS_ACCESS_KEY_ID='test-access-key',
+        AWS_SECRET_ACCESS_KEY='test-secret-key',
+        AWS_STORAGE_BUCKET_NAME='private-files',
+        AWS_S3_ENDPOINT_URL='https://account.r2.cloudflarestorage.com',
+        AWS_S3_REGION_NAME='auto',
+    )
+    def test_r2_storage_is_private_and_uses_the_configured_endpoint(self):
+        storage = get_private_storage()
+
+        self.assertIsInstance(storage, PrivateR2Storage)
+        self.assertEqual(storage.bucket_name, 'private-files')
+        self.assertEqual(
+            storage.endpoint_url,
+            'https://account.r2.cloudflarestorage.com',
+        )
+        self.assertTrue(storage.querystring_auth)
+        with self.assertRaises(ValueError):
+            storage.url('organization/file.pdf')
+
+    @override_settings(
+        FILE_STORAGE_BACKEND='r2',
+        AWS_ACCESS_KEY_ID='test-access-key',
+        AWS_SECRET_ACCESS_KEY='test-secret-key',
+        AWS_STORAGE_BUCKET_NAME='private-files',
+        AWS_S3_ENDPOINT_URL='https://account.r2.cloudflarestorage.com',
+        AWS_S3_REGION_NAME='auto',
+    )
+    def test_r2_download_url_is_signed_with_private_response_headers(self):
+        storage = get_private_storage()
+        s3_storage_class = PrivateR2Storage.__mro__[1]
+        with patch.object(
+            s3_storage_class,
+            'url',
+            return_value='https://signed.example/file',
+        ) as url_mock:
+            url = storage.signed_download_url(
+                'org/key.pdf',
+                'Quarterly report.pdf',
+                'application/pdf',
+            )
+
+        self.assertEqual(url, 'https://signed.example/file')
+        self.assertEqual(url_mock.call_args.kwargs['expire'], 300)
+        self.assertEqual(
+            url_mock.call_args.kwargs['parameters']['ResponseContentType'],
+            'application/pdf',
+        )
 
 
 class FileUploadAPITests(APITestCase):
@@ -645,6 +700,37 @@ class FileUploadAPITests(APITestCase):
                 f'/api/v1/files/{stored_file.id}/download/'
             ).status_code,
             status.HTTP_404_NOT_FOUND,
+        )
+
+    def test_r2_download_uses_a_short_lived_signed_url(self):
+        stored_file = self.create_file(
+            name='signed-brief.pdf',
+            extension='pdf',
+        )
+        storage = Mock()
+        storage.exists.return_value = True
+        storage.signed_download_url.return_value = (
+            'https://private.example/signed-object'
+        )
+
+        with patch(
+            'apps.files.views.get_private_storage',
+            return_value=storage,
+        ):
+            response = self.client.get(
+                f'/api/v1/files/{stored_file.id}/download/'
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_302_FOUND)
+        self.assertEqual(
+            response['Location'],
+            'https://private.example/signed-object',
+        )
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+        storage.signed_download_url.assert_called_once_with(
+            stored_file.storage_key,
+            stored_file.display_filename,
+            stored_file.mime_type,
         )
 
     def test_project_attachment_can_be_created_listed_and_removed(self):

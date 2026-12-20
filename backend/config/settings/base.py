@@ -4,6 +4,7 @@ Shared across all environments.
 """
 
 from pathlib import Path
+
 import environ
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -30,6 +31,7 @@ env = environ.Env(
     AWS_STORAGE_BUCKET_NAME=(str, ''),
     AWS_S3_ENDPOINT_URL=(str, ''),
     AWS_S3_REGION_NAME=(str, 'auto'),
+    FILE_STORAGE_BACKEND=(str, 'local'),
     SENTRY_DSN=(str, ''),
     JWT_ACCESS_LIFETIME_MINUTES=(int, 15),
     JWT_REFRESH_LIFETIME_DAYS=(int, 30),
@@ -158,6 +160,7 @@ PRIVATE_FILE_STORAGE_ROOT = Path(env(
     'PRIVATE_FILE_STORAGE_ROOT',
     default=str(BASE_DIR / 'private_uploads'),
 ))
+FILE_STORAGE_BACKEND = env('FILE_STORAGE_BACKEND').lower()
 if not PRIVATE_FILE_STORAGE_ROOT.is_absolute():
     PRIVATE_FILE_STORAGE_ROOT = BASE_DIR / PRIVATE_FILE_STORAGE_ROOT
 FILE_MAX_IMAGE_SIZE = env.int('FILE_MAX_IMAGE_SIZE', default=5 * 1024 * 1024)
@@ -196,6 +199,7 @@ REST_FRAMEWORK = {
 
 # Simple JWT
 from datetime import timedelta
+
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=env('JWT_ACCESS_LIFETIME_MINUTES')),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=env('JWT_REFRESH_LIFETIME_DAYS')),

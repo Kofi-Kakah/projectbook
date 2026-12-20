@@ -57,6 +57,12 @@ DOCX/XLSX files must contain their expected Office archive entries, ZIP files
 must be valid archives, and CSV/TXT files must decode as UTF-8 text. Browser
 MIME declarations are ignored. CSV/TXT have no unique binary signature, so
 their text content is checked instead. Default configurable size limits are
-5 MB for images, 15 MB for documents, and 25 MB for ZIP attachments. The
-upload API and production object storage integration are separate later
-features.
+5 MB for images, 15 MB for documents, and 25 MB for ZIP attachments.
+
+The upload API uses `FILE_STORAGE_BACKEND=local` during development. Production
+settings select private Cloudflare R2 storage through the S3-compatible API;
+R2 credentials, endpoint, bucket, and region come from backend environment
+variables. Stored objects remain private. Authenticated download requests are
+authorized by Django and then redirected to a five-minute signed R2 URL.
+Previews continue to stream through Django so the sandbox response headers
+remain in place. File metadata continues to store only the private object key.

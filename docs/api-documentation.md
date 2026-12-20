@@ -813,6 +813,8 @@ return `404 Not Found`.
 
 Requires membership in the file's organization. The response streams the
 file as an attachment with private no-store caching and `nosniff` enabled.
+When R2 is configured, the authorized endpoint redirects to a five-minute
+signed URL for the private object.
 Missing, deleted, unauthorized, or missing-from-storage files return
 `404 Not Found`.
 
