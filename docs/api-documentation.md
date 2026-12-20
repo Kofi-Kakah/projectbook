@@ -726,6 +726,29 @@ The new task inherits its parent's project, receives a generated key, and
 stores the parent relationship separately from dependencies. Only task
 managers can create subtasks.
 
+## Comments and mentions
+
+`GET /api/v1/comments/projects/{project_id}/comments/` lists project
+discussion comments. `POST` creates one with a `body` and optional
+`mention_ids` array of user UUIDs.
+
+`GET /api/v1/comments/tasks/{task_id}/comments/` and `POST` provide the
+equivalent task comment operations. Task comments retain both the task and
+its project relationship.
+
+`GET /api/v1/comments/{comment_id}/` retrieves an individual comment.
+`PATCH` accepts `body` and/or `mention_ids`; `DELETE` removes the comment.
+Authors may edit or delete their comments, and project managers may moderate
+comments. Every read and write requires access to the project. Mentioned
+users must be members with access to that project. Mention delivery
+notifications are handled by the notifications feature.
+
+Comment attachments use `GET` and `POST /api/v1/comments/{comment_id}/attachments/`
+and `DELETE /api/v1/comments/{comment_id}/attachments/{attachment_id}/`.
+The request body contains `file_id`. Only the comment author or a project
+manager may change attachments. Files must be active and belong to the
+comment's project organization; deleting an attachment preserves the file.
+
 ## Files
 
 ### Project attachments

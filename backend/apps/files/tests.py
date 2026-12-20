@@ -15,6 +15,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.organizations.models import Organization, OrganizationMember
+from apps.comments.models import Comment
 from apps.projects.models import Project, ProjectMember
 from apps.tasks.models import Task
 
@@ -778,3 +779,75 @@ class FileUploadAPITests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_comment_attachment_can_be_created_listed_and_removed(self):
+        comment = Comment.objects.create(
+            project=self.project,
+            task=self.task,
+            author=self.owner,
+            body='Attachment discussion',
+        )
+        stored_file = self.create_file(
+            name='comment-reference.pdf',
+            extension='pdf',
+        )
+        endpoint = f'/api/v1/comments/{comment.id}/attachments/'
+
+        create_response = self.client.post(
+            endpoint,
+            {'file_id': str(stored_file.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+        list_response = self.client.get(endpoint)
+
+        self.assertEqual(create_response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(list_response.data['count'], 1)
+        self.assertEqual(
+            list_response.data['results'][0]['file']['id'],
+            str(stored_file.id),
+        )
+
+        delete_response = self.client.delete(
+            f'{endpoint}{create_response.data["id"]}/',
+            **self.csrf_headers(),
+        )
+        self.assertEqual(delete_response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertTrue(StoredFile.objects.filter(pk=stored_file.id).exists())
+
+    def test_comment_attachment_rejects_cross_organization_file(self):
+        comment = Comment.objects.create(
+            project=self.project,
+            task=self.task,
+            author=self.owner,
+            body='Attachment discussion',
+        )
+        outsider = User.objects.create_user(
+            email='attachment-outsider@example.com',
+            username='attachment-outsider',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        other_organization = Organization.objects.create(
+            name='Other attachment organization',
+            slug='other-attachment-organization',
+            owner=outsider,
+        )
+        foreign_file = StoredFile.objects.create(
+            organization=other_organization,
+            uploaded_by=outsider,
+            original_filename='foreign.pdf',
+            display_filename='foreign.pdf',
+            storage_key=f'{other_organization.id}/foreign.pdf',
+            file_size=1024,
+            mime_type='application/pdf',
+            extension='pdf',
+        )
+        response = self.client.post(
+            f'/api/v1/comments/{comment.id}/attachments/',
+            {'file_id': str(foreign_file.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

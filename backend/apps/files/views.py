@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django.contrib.contenttypes.models import ContentType
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -10,6 +11,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.views import enforce_csrf
+from apps.comments.models import Comment
+from apps.comments.permissions import (
+    require_comment_access,
+    require_comment_management,
+)
+from apps.comments.views import get_comment_or_404
 from apps.organizations.models import Organization
 from apps.organizations.permissions import require_member
 from apps.projects.permissions import (
@@ -23,11 +30,18 @@ from apps.tasks.permissions import (
     require_task_management,
 )
 
-from .models import ProjectAttachment, StoredFile, TaskAttachment
+from .models import (
+    CommentAttachment,
+    ProjectAttachment,
+    StoredFile,
+    TaskAttachment,
+)
 from .permissions import require_file_management
 from .serializers import (
     FileListQuerySerializer,
     AttachmentCreateSerializer,
+    CommentAttachmentCreateSerializer,
+    CommentAttachmentSerializer,
     FileUploadSerializer,
     ProjectAttachmentSerializer,
     StoredFileMetadataSerializer,
@@ -334,3 +348,69 @@ class TaskAttachmentDetailView(ResourceAttachmentDetailView):
             attachment_id,
             task_id=task_id,
         )
+
+
+class CommentAttachmentListCreateView(ListAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_comment(self):
+        comment = get_comment_or_404(self.kwargs['comment_id'])
+        membership = require_comment_access(comment, self.request.user)
+        return comment, membership
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return CommentAttachmentCreateSerializer
+        return CommentAttachmentSerializer
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        comment, _ = self.get_comment()
+        context['comment'] = comment
+        return context
+
+    def get_queryset(self):
+        comment, _ = self.get_comment()
+        return CommentAttachment.objects.filter(
+            content_type=ContentType.objects.get_for_model(Comment),
+            object_id=comment.id,
+            file__deleted_at__isnull=True,
+        ).select_related(
+            'file',
+            'file__organization',
+            'file__uploaded_by',
+            'added_by',
+        )
+
+    @enforce_csrf
+    def post(self, request, *args, **kwargs):
+        comment, membership = self.get_comment()
+        require_comment_management(comment, request.user, membership)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        attachment = serializer.save()
+        return Response(
+            CommentAttachmentSerializer(
+                attachment,
+                context={'request': request},
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class CommentAttachmentDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @enforce_csrf
+    def delete(self, request, comment_id, attachment_id):
+        comment = get_comment_or_404(comment_id)
+        membership = require_comment_access(comment, request.user)
+        require_comment_management(comment, request.user, membership)
+        attachment = get_object_or_404(
+            CommentAttachment,
+            content_type=ContentType.objects.get_for_model(Comment),
+            object_id=comment.id,
+            pk=attachment_id,
+        )
+        attachment.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

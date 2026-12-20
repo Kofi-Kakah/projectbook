@@ -1,13 +1,20 @@
 import logging
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from rest_framework import serializers
 
 from apps.organizations.models import Organization
 from apps.organizations.permissions import require_member
+from apps.comments.models import Comment
 
-from .models import ProjectAttachment, StoredFile, TaskAttachment
+from .models import (
+    CommentAttachment,
+    ProjectAttachment,
+    StoredFile,
+    TaskAttachment,
+)
 from .storage import get_private_storage, store_uploaded_file
 from .validators import validate_upload
 
@@ -187,5 +194,52 @@ class TaskAttachmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = TaskAttachment
         fields = ('id', 'task', 'file', 'added_by', 'created_at', 'updated_at')
+        read_only_fields = fields
+
+
+class CommentAttachmentCreateSerializer(serializers.Serializer):
+    file_id = serializers.UUIDField()
+
+    def validate_file_id(self, value):
+        comment = self.context['comment']
+        stored_file = StoredFile.objects.filter(
+            pk=value,
+            organization=comment.project.organization,
+            deleted_at__isnull=True,
+        ).first()
+        if stored_file is None:
+            raise serializers.ValidationError(
+                'File is not available in this organization.'
+            )
+        content_type = ContentType.objects.get_for_model(Comment)
+        if CommentAttachment.objects.filter(
+            content_type=content_type,
+            object_id=comment.id,
+            file=stored_file,
+        ).exists():
+            raise serializers.ValidationError(
+                'This file is already attached to the comment.'
+            )
+        self._file = stored_file
+        return value
+
+    def create(self, validated_data):
+        comment = self.context['comment']
+        return CommentAttachment.objects.create(
+            content_type=ContentType.objects.get_for_model(Comment),
+            object_id=comment.id,
+            file=self._file,
+            added_by=self.context['request'].user,
+        )
+
+
+class CommentAttachmentSerializer(serializers.ModelSerializer):
+    comment = serializers.UUIDField(source='object_id', read_only=True)
+    file = StoredFileMetadataSerializer(read_only=True)
+    added_by = serializers.UUIDField(source='added_by_id', read_only=True)
+
+    class Meta:
+        model = CommentAttachment
+        fields = ('id', 'comment', 'file', 'added_by', 'created_at', 'updated_at')
         read_only_fields = fields
 

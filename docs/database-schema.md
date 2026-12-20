@@ -109,7 +109,7 @@ domain models.
 | `invitations` | Organization invitation |
 | `projects` | Project belongs to one organization |
 | `tasks` | Task belongs to a project and inherits its organization |
-| `comments` | Comment belongs to a project/task and inherits organization |
+| `comments` | Comment belongs to a project and optionally a task; inherits organization |
 | `files` | File belongs to one organization |
 | `notifications` | Notification belongs to one organization and user |
 | `activity` | Activity belongs to one organization |
@@ -272,10 +272,14 @@ and file to have the same organization.
 
 `CommentAttachment` connects a file to `comments.Comment` through a Django
 generic relation restricted to that model label. It enforces uniqueness for
-each `(comment, file)` pair. The comments app has no Comment model yet, so a
-generic relation cannot guarantee that the target row exists. When that
-model is introduced, the attachment flow must check tenant equality; a
-direct foreign key can replace the generic target if appropriate.
+each `(comment, file)` pair. The attachment flow must check tenant equality
+against the comment's project organization.
+
+`Comment` belongs to a project and may optionally belong to one task in that
+project. Its author may be cleared if the account is removed. `CommentMention`
+connects a comment to a project-accessible organization member and enforces
+one mention per user per comment. Mentions are stored separately from comment
+text so notification delivery can be added by the notifications feature.
 
 ## Task
 
