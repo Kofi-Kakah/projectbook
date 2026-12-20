@@ -726,6 +726,30 @@ The new task inherits its parent's project, receives a generated key, and
 stores the parent relationship separately from dependencies. Only task
 managers can create subtasks.
 
+## Files
+
+### Upload a file
+
+`POST /api/v1/files/upload/`
+
+Requires authentication and a membership in the specified organization.
+Send multipart form data with these fields:
+
+```text
+organization_id=<organization UUID>
+file=<file contents>
+display_filename=<optional user-visible filename>
+```
+
+The server validates extension, size, and file content before storing the
+object under a generated private key. The response includes the file UUID,
+organization, uploader, original and display filenames, size, detected MIME
+type, extension, and timestamps. It does not expose the storage key.
+
+Supported extensions are PNG, JPG, JPEG, WEBP, PDF, DOCX, XLSX, CSV, TXT,
+and ZIP. Default limits are 5 MB for images, 15 MB for documents, and 25 MB
+for ZIP files. Invalid file content or size returns `400 Bad Request`.
+
 ## Health check
 
 `GET /api/v1/health/`

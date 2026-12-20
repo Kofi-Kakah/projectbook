@@ -19,4 +19,5 @@ urlpatterns = [
     path('invitations/', include('apps.invitations.urls')),
     path('projects/', include('apps.projects.urls')),
     path('tasks/', include('apps.tasks.urls')),
+    path('files/', include('apps.files.urls')),
 ]

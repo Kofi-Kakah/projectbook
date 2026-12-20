@@ -9,6 +9,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.test.utils import override_settings
 from PIL import Image
+from rest_framework import status
+from rest_framework.test import APITestCase
 
 from apps.organizations.models import Organization, OrganizationMember
 from apps.projects.models import Project
@@ -256,3 +258,108 @@ class LocalUploadValidationTests(TestCase):
             self.assertNotIn('photo.png', stored.storage_key)
             with self.assertRaises(ValueError):
                 storage.url(stored.storage_key)
+
+
+class FileUploadAPITests(APITestCase):
+    def setUp(self):
+        self.storage_root = tempfile.TemporaryDirectory()
+        self.storage_override = override_settings(
+            PRIVATE_FILE_STORAGE_ROOT=self.storage_root.name,
+        )
+        self.storage_override.enable()
+        self.addCleanup(self.storage_override.disable)
+        self.addCleanup(self.storage_root.cleanup)
+
+        self.owner = User.objects.create_user(
+            email='upload-owner@example.com',
+            username='upload-owner',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        self.organization = Organization.objects.create(
+            name='Upload Team',
+            slug='upload-team',
+            owner=self.owner,
+        )
+        OrganizationMember.objects.create(
+            organization=self.organization,
+            user=self.owner,
+            role=OrganizationMember.Role.OWNER,
+        )
+        self.client.force_authenticate(user=self.owner)
+
+    def csrf_headers(self):
+        response = self.client.get('/api/v1/auth/csrf/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return {
+            'HTTP_X_CSRFTOKEN': self.client.cookies['csrftoken'].value,
+        }
+
+    def make_png(self):
+        image = Image.new('RGB', (2, 2), color='green')
+        buffer = io.BytesIO()
+        image.save(buffer, format='PNG')
+        return buffer.getvalue()
+
+    def test_member_can_upload_file_and_receive_safe_metadata(self):
+        response = self.client.post(
+            '/api/v1/files/upload/',
+            {
+                'organization_id': str(self.organization.id),
+                'file': SimpleUploadedFile(
+                    'brief.png',
+                    self.make_png(),
+                    content_type='application/octet-stream',
+                ),
+                'display_filename': 'Project brief.png',
+            },
+            format='multipart',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        stored_file = StoredFile.objects.get(pk=response.data['id'])
+        self.assertEqual(stored_file.organization, self.organization)
+        self.assertEqual(stored_file.uploaded_by, self.owner)
+        self.assertEqual(stored_file.original_filename, 'brief.png')
+        self.assertEqual(stored_file.display_filename, 'Project brief.png')
+        self.assertEqual(stored_file.mime_type, 'image/png')
+        self.assertNotIn('storage_key', response.data)
+        self.assertTrue(get_private_storage().exists(stored_file.storage_key))
+
+    def test_non_member_cannot_upload_to_an_organization(self):
+        outsider = User.objects.create_user(
+            email='upload-outsider@example.com',
+            username='upload-outsider',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        self.client.force_authenticate(user=outsider)
+
+        response = self.client.post(
+            '/api/v1/files/upload/',
+            {
+                'organization_id': str(self.organization.id),
+                'file': SimpleUploadedFile('brief.png', self.make_png()),
+            },
+            format='multipart',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertFalse(StoredFile.objects.exists())
+
+    def test_invalid_file_is_rejected_before_storage_or_metadata_creation(self):
+        response = self.client.post(
+            '/api/v1/files/upload/',
+            {
+                'organization_id': str(self.organization.id),
+                'file': SimpleUploadedFile('spoof.png', b'%PDF-1.7'),
+            },
+            format='multipart',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(StoredFile.objects.exists())
+        self.assertEqual(get_private_storage().listdir(''), ([], []))
