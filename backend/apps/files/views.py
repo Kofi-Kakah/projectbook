@@ -12,14 +12,27 @@ from rest_framework.views import APIView
 from apps.accounts.views import enforce_csrf
 from apps.organizations.models import Organization
 from apps.organizations.permissions import require_member
+from apps.projects.permissions import (
+    get_project_or_404,
+    require_project_access,
+    require_project_management,
+)
+from apps.tasks.permissions import (
+    get_task_or_404,
+    require_task_access,
+    require_task_management,
+)
 
-from .models import StoredFile
+from .models import ProjectAttachment, StoredFile, TaskAttachment
 from .permissions import require_file_management
 from .serializers import (
     FileListQuerySerializer,
+    AttachmentCreateSerializer,
     FileUploadSerializer,
+    ProjectAttachmentSerializer,
     StoredFileMetadataSerializer,
     StoredFileRenameSerializer,
+    TaskAttachmentSerializer,
 )
 from .storage import get_private_storage
 
@@ -179,3 +192,145 @@ class FilePreviewView(APIView):
         )
         response['Content-Security-Policy'] = 'sandbox'
         return response
+
+
+class ResourceAttachmentListCreateView(ListAPIView):
+    permission_classes = [IsAuthenticated]
+    resource_kind = None
+
+    def get_resource_context(self):
+        if self.resource_kind == 'project':
+            resource = get_project_or_404(self.kwargs['project_id'])
+            organization = resource.organization
+        else:
+            resource = get_task_or_404(self.kwargs['task_id'])
+            organization = resource.project.organization
+
+        membership = require_member(organization, self.request.user)
+        if self.resource_kind == 'project':
+            require_project_access(resource, membership)
+        else:
+            require_task_access(resource, membership)
+        return resource, organization, membership
+
+    def get_attachment_model(self):
+        if self.resource_kind == 'project':
+            return ProjectAttachment
+        return TaskAttachment
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return AttachmentCreateSerializer
+        if self.resource_kind == 'project':
+            return ProjectAttachmentSerializer
+        return TaskAttachmentSerializer
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        resource, organization, _ = self.get_resource_context()
+        context.update({
+            'resource': resource,
+            'organization': organization,
+            'resource_field': self.resource_kind,
+            'attachment_model': self.get_attachment_model(),
+        })
+        return context
+
+    def get_queryset(self):
+        resource, _, _ = self.get_resource_context()
+        return self.get_attachment_model().objects.filter(
+            **{self.resource_kind: resource},
+            file__deleted_at__isnull=True,
+        ).select_related(
+            'file',
+            'file__organization',
+            'file__uploaded_by',
+            'added_by',
+        )
+
+    @enforce_csrf
+    def post(self, request, *args, **kwargs):
+        resource, _, membership = self.get_resource_context()
+        if self.resource_kind == 'project':
+            require_project_management(membership, resource)
+        else:
+            require_task_management(resource, membership)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        attachment = serializer.save()
+        response_serializer = (
+            ProjectAttachmentSerializer
+            if self.resource_kind == 'project'
+            else TaskAttachmentSerializer
+        )
+        return Response(
+            response_serializer(
+                attachment,
+                context={'request': request},
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ProjectAttachmentListCreateView(ResourceAttachmentListCreateView):
+    resource_kind = 'project'
+
+
+class TaskAttachmentListCreateView(ResourceAttachmentListCreateView):
+    resource_kind = 'task'
+
+
+class ResourceAttachmentDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+    resource_kind = None
+
+    def delete(self, request, attachment_id, **kwargs):
+        if self.resource_kind == 'project':
+            resource = get_project_or_404(kwargs['project_id'])
+            organization = resource.organization
+        else:
+            resource = get_task_or_404(kwargs['task_id'])
+            organization = resource.project.organization
+        membership = require_member(organization, request.user)
+        if self.resource_kind == 'project':
+            require_project_access(resource, membership)
+            require_project_management(membership, resource)
+            attachment = get_object_or_404(
+                ProjectAttachment,
+                project=resource,
+                pk=attachment_id,
+            )
+        else:
+            require_task_access(resource, membership)
+            require_task_management(resource, membership)
+            attachment = get_object_or_404(
+                TaskAttachment,
+                task=resource,
+                pk=attachment_id,
+            )
+        attachment.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ProjectAttachmentDetailView(ResourceAttachmentDetailView):
+    resource_kind = 'project'
+
+    @enforce_csrf
+    def delete(self, request, project_id, attachment_id):
+        return super().delete(
+            request,
+            attachment_id,
+            project_id=project_id,
+        )
+
+
+class TaskAttachmentDetailView(ResourceAttachmentDetailView):
+    resource_kind = 'task'
+
+    @enforce_csrf
+    def delete(self, request, task_id, attachment_id):
+        return super().delete(
+            request,
+            attachment_id,
+            task_id=task_id,
+        )

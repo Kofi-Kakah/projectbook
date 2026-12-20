@@ -7,7 +7,7 @@ from rest_framework import serializers
 from apps.organizations.models import Organization
 from apps.organizations.permissions import require_member
 
-from .models import StoredFile
+from .models import ProjectAttachment, StoredFile, TaskAttachment
 from .storage import get_private_storage, store_uploaded_file
 from .validators import validate_upload
 
@@ -132,4 +132,60 @@ class StoredFileRenameSerializer(serializers.Serializer):
                 'Filename contains invalid characters.'
             )
         return value
+
+
+class AttachmentCreateSerializer(serializers.Serializer):
+    file_id = serializers.UUIDField()
+
+    def validate_file_id(self, value):
+        resource = self.context['resource']
+        resource_field = self.context['resource_field']
+        attachment_model = self.context['attachment_model']
+        stored_file = StoredFile.objects.filter(
+            pk=value,
+            organization=self.context['organization'],
+            deleted_at__isnull=True,
+        ).first()
+        if stored_file is None:
+            raise serializers.ValidationError(
+                'File is not available in this organization.'
+            )
+        if attachment_model.objects.filter(
+            file=stored_file,
+            **{resource_field: resource},
+        ).exists():
+            raise serializers.ValidationError(
+                'This file is already attached to the resource.'
+            )
+        self._file = stored_file
+        return value
+
+    def create(self, validated_data):
+        return self.context['attachment_model'].objects.create(
+            **{self.context['resource_field']: self.context['resource']},
+            file=self._file,
+            added_by=self.context['request'].user,
+        )
+
+
+class ProjectAttachmentSerializer(serializers.ModelSerializer):
+    project = serializers.UUIDField(source='project_id', read_only=True)
+    file = StoredFileMetadataSerializer(read_only=True)
+    added_by = serializers.UUIDField(source='added_by_id', read_only=True)
+
+    class Meta:
+        model = ProjectAttachment
+        fields = ('id', 'project', 'file', 'added_by', 'created_at', 'updated_at')
+        read_only_fields = fields
+
+
+class TaskAttachmentSerializer(serializers.ModelSerializer):
+    task = serializers.UUIDField(source='task_id', read_only=True)
+    file = StoredFileMetadataSerializer(read_only=True)
+    added_by = serializers.UUIDField(source='added_by_id', read_only=True)
+
+    class Meta:
+        model = TaskAttachment
+        fields = ('id', 'task', 'file', 'added_by', 'created_at', 'updated_at')
+        read_only_fields = fields
 

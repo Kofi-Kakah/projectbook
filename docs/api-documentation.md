@@ -728,6 +728,44 @@ managers can create subtasks.
 
 ## Files
 
+### Project attachments
+
+`GET /api/v1/projects/{project_id}/attachments/` lists active file
+attachments for a project. Project-access permission is required.
+
+`POST /api/v1/projects/{project_id}/attachments/`
+
+```json
+{
+  "file_id": "stored-file-uuid"
+}
+```
+
+Only project managers may attach files. The file must be active and belong
+to the project's organization.
+
+`DELETE /api/v1/projects/{project_id}/attachments/{attachment_id}/` removes
+the relationship and returns `204 No Content`; it does not delete the file.
+
+### Task attachments
+
+`GET /api/v1/tasks/{task_id}/attachments/` lists active task attachments.
+Project-access permission is required.
+
+`POST /api/v1/tasks/{task_id}/attachments/`
+
+```json
+{
+  "file_id": "stored-file-uuid"
+}
+```
+
+Only task managers may attach files. The file must be active and belong to
+the task's project organization.
+
+`DELETE /api/v1/tasks/{task_id}/attachments/{attachment_id}/` removes the
+relationship and returns `204 No Content`; it does not delete the file.
+
 ### List organization files
 
 `GET /api/v1/files/?organization_id={organization_id}`

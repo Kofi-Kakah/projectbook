@@ -1,5 +1,10 @@
 from django.urls import path
 
+from apps.files.views import (
+    TaskAttachmentDetailView,
+    TaskAttachmentListCreateView,
+)
+
 from .views import (
     TaskActivityListView,
     TaskAssigneeDetailView,
@@ -28,6 +33,16 @@ urlpatterns = [
         '<uuid:task_id>/activities/',
         TaskActivityListView.as_view(),
         name='task-activities',
+    ),
+    path(
+        '<uuid:task_id>/attachments/',
+        TaskAttachmentListCreateView.as_view(),
+        name='task-attachments',
+    ),
+    path(
+        '<uuid:task_id>/attachments/<uuid:attachment_id>/',
+        TaskAttachmentDetailView.as_view(),
+        name='task-attachment-detail',
     ),
     path(
         '<uuid:task_id>/assignees/',

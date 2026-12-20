@@ -1,5 +1,10 @@
 from django.urls import path
 
+from apps.files.views import (
+    ProjectAttachmentDetailView,
+    ProjectAttachmentListCreateView,
+)
+
 from .views import (
     ProjectActivityListView,
     ProjectDetailView,
@@ -20,6 +25,16 @@ urlpatterns = [
         '<uuid:project_id>/activities/',
         ProjectActivityListView.as_view(),
         name='project-activities',
+    ),
+    path(
+        '<uuid:project_id>/attachments/',
+        ProjectAttachmentListCreateView.as_view(),
+        name='project-attachments',
+    ),
+    path(
+        '<uuid:project_id>/attachments/<uuid:attachment_id>/',
+        ProjectAttachmentDetailView.as_view(),
+        name='project-attachment-detail',
     ),
     path(
         '<uuid:project_id>/members/',

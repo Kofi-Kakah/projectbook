@@ -15,7 +15,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.organizations.models import Organization, OrganizationMember
-from apps.projects.models import Project
+from apps.projects.models import Project, ProjectMember
 from apps.tasks.models import Task
 
 from .models import (
@@ -287,6 +287,18 @@ class FileUploadAPITests(APITestCase):
             organization=self.organization,
             user=self.owner,
             role=OrganizationMember.Role.OWNER,
+        )
+        self.project = Project.objects.create(
+            organization=self.organization,
+            name='Upload project',
+            key='UPL',
+            created_by=self.owner,
+        )
+        self.task = Task.objects.create(
+            project=self.project,
+            title='Upload task',
+            key='UPL-1',
+            created_by=self.owner,
         )
         self.client.force_authenticate(user=self.owner)
 
@@ -633,3 +645,136 @@ class FileUploadAPITests(APITestCase):
             ).status_code,
             status.HTTP_404_NOT_FOUND,
         )
+
+    def test_project_attachment_can_be_created_listed_and_removed(self):
+        stored_file = self.create_file(name='project.pdf', extension='pdf')
+
+        create_response = self.client.post(
+            f'/api/v1/projects/{self.project.id}/attachments/',
+            {'file_id': str(stored_file.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+        self.assertEqual(create_response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            create_response.data['file']['id'],
+            str(stored_file.id),
+        )
+
+        list_response = self.client.get(
+            f'/api/v1/projects/{self.project.id}/attachments/'
+        )
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(list_response.data['count'], 1)
+
+        attachment_id = create_response.data['id']
+        delete_response = self.client.delete(
+            f'/api/v1/projects/{self.project.id}/attachments/{attachment_id}/',
+            **self.csrf_headers(),
+        )
+        self.assertEqual(delete_response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertTrue(StoredFile.objects.filter(pk=stored_file.id).exists())
+
+    def test_task_attachment_can_be_created_and_listed(self):
+        stored_file = self.create_file(name='task.png', extension='png')
+
+        create_response = self.client.post(
+            f'/api/v1/tasks/{self.task.id}/attachments/',
+            {'file_id': str(stored_file.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+        list_response = self.client.get(
+            f'/api/v1/tasks/{self.task.id}/attachments/'
+        )
+
+        self.assertEqual(create_response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(list_response.data['count'], 1)
+        self.assertEqual(
+            list_response.data['results'][0]['file']['id'],
+            str(stored_file.id),
+        )
+
+    def test_duplicate_and_deleted_files_cannot_be_attached(self):
+        stored_file = self.create_file(name='same.pdf', extension='pdf')
+        endpoint = f'/api/v1/tasks/{self.task.id}/attachments/'
+        first_response = self.client.post(
+            endpoint,
+            {'file_id': str(stored_file.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+        duplicate_response = self.client.post(
+            endpoint,
+            {'file_id': str(stored_file.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        deleted_file = self.create_file(
+            name='deleted.pdf',
+            extension='pdf',
+            deleted_at=timezone.now(),
+        )
+        deleted_response = self.client.post(
+            endpoint,
+            {'file_id': str(deleted_file.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(first_response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(duplicate_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(deleted_response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_attachment_file_must_belong_to_resource_organization(self):
+        other_owner = User.objects.create_user(
+            email='other-file-owner@example.com',
+            username='other-file-owner',
+            password='Strong-test-password-123',
+            email_verified=True,
+        )
+        other_organization = Organization.objects.create(
+            name='Other upload team',
+            slug='other-upload-team',
+            owner=other_owner,
+        )
+        other_file = StoredFile.objects.create(
+            organization=other_organization,
+            uploaded_by=other_owner,
+            original_filename='other.pdf',
+            display_filename='other.pdf',
+            storage_key=f'{other_organization.id}/other.pdf',
+            file_size=1024,
+            mime_type='application/pdf',
+            extension='pdf',
+        )
+
+        response = self.client.post(
+            f'/api/v1/projects/{self.project.id}/attachments/',
+            {'file_id': str(other_file.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_regular_project_member_cannot_change_attachments(self):
+        member = self.create_member()
+        ProjectMember.objects.create(
+            project=self.project,
+            user=member,
+            role=ProjectMember.Role.MEMBER,
+        )
+        stored_file = self.create_file(name='member-attach.pdf', extension='pdf')
+        self.client.force_authenticate(user=member)
+
+        response = self.client.post(
+            f'/api/v1/projects/{self.project.id}/attachments/',
+            {'file_id': str(stored_file.id)},
+            format='json',
+            **self.csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
