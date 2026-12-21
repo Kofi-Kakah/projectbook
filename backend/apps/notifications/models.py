@@ -20,6 +20,7 @@ class Notification(UUIDTimeStampedModel):
     message = models.CharField(max_length=500)
     data = models.JSONField(default=dict)
     read_at = models.DateTimeField(blank=True, null=True)
+    email_sent_at = models.DateTimeField(blank=True, null=True)
 
     class Meta:
         ordering = ('-created_at', '-id')

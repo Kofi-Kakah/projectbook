@@ -66,3 +66,8 @@ variables. Stored objects remain private. Authenticated download requests are
 authorized by Django and then redirected to a five-minute signed R2 URL.
 Previews continue to stream through Django so the sandbox response headers
 remain in place. File metadata continues to store only the private object key.
+
+Notification emails use a Celery worker and a Redis broker. The notification
+record is saved before delivery is queued, so a mail service failure does not
+lose the in-app/WebSocket notification. SMTP configuration and the worker
+command are documented with the API.

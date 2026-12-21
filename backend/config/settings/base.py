@@ -43,6 +43,7 @@ env = environ.Env(
     INVITATION_EXPIRES_IN_DAYS=(int, 7),
     AUTH_THROTTLE_RATE=(str, '10/min'),
     WEBSOCKET_PATH=(str, '/ws/'),
+    NOTIFICATION_EMAILS_ENABLED=(bool, True),
 )
 
 # Read .env file
@@ -317,3 +318,4 @@ REST_FRAMEWORK['DEFAULT_THROTTLE_RATES'] = {
 
 # WebSocket path
 WEBSOCKET_PATH = env('WEBSOCKET_PATH')
+NOTIFICATION_EMAILS_ENABLED = env('NOTIFICATION_EMAILS_ENABLED')

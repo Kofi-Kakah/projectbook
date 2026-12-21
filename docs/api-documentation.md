@@ -770,6 +770,15 @@ events include task assignments and status changes, new comments and mentions,
 and invitations for existing accounts. Redis backs the Channels layer. WebSocket origins are
 restricted to configured allowed hosts.
 
+Notification emails are queued through Celery for task assignments and status
+changes, comments, and mentions. Configure `EMAIL_BACKEND`, SMTP settings,
+`DEFAULT_FROM_EMAIL`, and a Redis `CELERY_BROKER_URL`, then run a worker from
+the backend directory with `celery -A config worker --loglevel=INFO`.
+`NOTIFICATION_EMAILS_ENABLED=False` disables these notification emails.
+Delivery retries up to five times and records successful delivery time.
+Organization invitations continue using their existing invitation email,
+which includes the one-time acceptance link.
+
 Comment attachments use `GET` and `POST /api/v1/comments/{comment_id}/attachments/`
 and `DELETE /api/v1/comments/{comment_id}/attachments/{attachment_id}/`.
 The request body contains `file_id`. Only the comment author or a project

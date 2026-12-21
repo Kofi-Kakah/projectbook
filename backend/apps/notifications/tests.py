@@ -1,6 +1,7 @@
 from asgiref.sync import async_to_sync, sync_to_async
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.test import TransactionTestCase, override_settings
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -9,6 +10,7 @@ from config.asgi import application
 
 from .models import Notification
 from .services import create_notification
+from .tasks import send_notification_email
 
 User = get_user_model()
 
@@ -19,7 +21,10 @@ IN_MEMORY_CHANNELS = {
 }
 
 
-@override_settings(CHANNEL_LAYERS=IN_MEMORY_CHANNELS)
+@override_settings(
+    CHANNEL_LAYERS=IN_MEMORY_CHANNELS,
+    NOTIFICATION_EMAILS_ENABLED=False,
+)
 class NotificationWebSocketTests(TransactionTestCase):
     def setUp(self):
         self.user = User.objects.create_user(
@@ -113,3 +118,32 @@ class NotificationWebSocketTests(TransactionTestCase):
         self.assertEqual(pushed['type'], 'notification.created')
         self.assertEqual(pushed['notification']['event_type'], 'comment_mention')
         self.assertEqual(Notification.objects.count(), 1)
+
+    @override_settings(
+        EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+        DEFAULT_FROM_EMAIL='notifications@example.com',
+        NOTIFICATION_EMAILS_ENABLED=True,
+    )
+    def test_email_task_sends_and_marks_the_notification_once(self):
+        notification = Notification.objects.create(
+            organization=self.organization,
+            recipient=self.user,
+            event_type='task_assigned',
+            title='Task assigned to you',
+            message='You were assigned to VIS-1.',
+            data={
+                'project_id': 'visible-project',
+                'task_id': 'visible-task',
+            },
+        )
+
+        result = send_notification_email.run(str(notification.id))
+
+        self.assertTrue(result)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('You were assigned to VIS-1.', mail.outbox[0].body)
+        self.assertIn('/tasks/visible-task', mail.outbox[0].body)
+        notification.refresh_from_db()
+        self.assertIsNotNone(notification.email_sent_at)
+        self.assertFalse(send_notification_email.run(str(notification.id)))
+        self.assertEqual(len(mail.outbox), 1)

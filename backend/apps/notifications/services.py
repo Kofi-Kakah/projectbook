@@ -3,6 +3,7 @@ from functools import partial
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.conf import settings
 from django.db import transaction
 
 from apps.organizations.models import OrganizationMember
@@ -91,10 +92,32 @@ def notify_task_status_changed(task, actor, previous_status):
 
 
 def publish_notification(notification_id):
+    from .tasks import send_notification_email
+
     try:
         notification = Notification.objects.select_related(
             'organization',
         ).get(pk=notification_id)
+    except Notification.DoesNotExist:
+        logger.warning(
+            'Notification %s no longer exists; skipping delivery.',
+            notification_id,
+        )
+        return
+
+    if (
+        settings.NOTIFICATION_EMAILS_ENABLED
+        and notification.event_type != 'organization_invitation'
+    ):
+        try:
+            send_notification_email.delay(str(notification_id))
+        except Exception:
+            logger.exception(
+                'Could not enqueue email for notification %s.',
+                notification_id,
+            )
+
+    try:
         channel_layer = get_channel_layer()
         if channel_layer is None:
             return
