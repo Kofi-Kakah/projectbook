@@ -57,7 +57,7 @@ export function OrganizationAdminPage() {
             <section><h2>Members by role</h2>{Object.entries(overview.members.by_role).map(([name, count]) => <p key={name}>{name.replaceAll('_', ' ')} <strong>{count}</strong></p>)}</section>
           </div>
         </>}
-        <p className="auth-switch"><Link to={`/organizations/${organizationId}/members`}>Manage members</Link>{' · '}<Link to={`/organizations/${organizationId}/settings`}>Workspace settings</Link>{' · '}<Link to={`/organizations/${organizationId}/projects`}>Projects</Link></p>
+        <p className="auth-switch"><Link to={`/organizations/${organizationId}/members`}>Manage members</Link>{' · '}<Link to={`/organizations/${organizationId}/settings`}>Workspace settings</Link>{' · '}<Link to={`/organizations/${organizationId}/projects`}>Projects</Link>{' · '}<Link to={`/organizations/${organizationId}/audit-logs`}>Audit log</Link></p>
       </section>
     </main>
   )

@@ -5,7 +5,7 @@ from rest_framework.generics import ListAPIView
 from rest_framework.permissions import IsAuthenticated
 
 from apps.organizations.models import Organization, OrganizationMember
-from apps.organizations.permissions import require_member
+from apps.organizations.permissions import require_management, require_member
 from apps.projects.models import Project
 from apps.projects.permissions import require_project_access
 from apps.tasks.models import Task
@@ -80,6 +80,29 @@ class OrganizationActivityFeedView(ListAPIView):
                 )
             ).distinct()
 
+        if action := values.get('action'):
+            queryset = queryset.filter(action=action)
+        if target_type := values.get('target_type'):
+            queryset = queryset.filter(target_type=target_type)
+        return queryset
+
+
+class OrganizationAuditLogView(ListAPIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = ActivitySerializer
+
+    def get_queryset(self):
+        organization = get_object_or_404(
+            Organization, pk=self.kwargs['organization_id'],
+        )
+        membership = require_member(organization, self.request.user)
+        require_management(membership)
+        filters = ActivityFeedQuerySerializer(data=self.request.query_params)
+        filters.is_valid(raise_exception=True)
+        values = filters.validated_data
+        queryset = Activity.objects.filter(
+            organization=organization,
+        ).select_related('actor', 'project', 'task')
         if action := values.get('action'):
             queryset = queryset.filter(action=action)
         if target_type := values.get('target_type'):

@@ -1,6 +1,9 @@
 from django.urls import path
 
-from apps.activity.views import OrganizationActivityFeedView
+from apps.activity.views import (
+    OrganizationActivityFeedView,
+    OrganizationAuditLogView,
+)
 from apps.invitations.views import (
     OrganizationInvitationListCreateView,
     OrganizationInvitationRevokeView,
@@ -39,6 +42,11 @@ urlpatterns = [
         '<uuid:organization_id>/activity/',
         OrganizationActivityFeedView.as_view(),
         name='organization-activity-feed',
+    ),
+    path(
+        '<uuid:organization_id>/audit-logs/',
+        OrganizationAuditLogView.as_view(),
+        name='organization-audit-logs',
     ),
     path(
         '<uuid:organization_id>/members/',

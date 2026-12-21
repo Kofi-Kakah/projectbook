@@ -30,6 +30,16 @@ export interface OrganizationAdminOverview {
   storage: { files: number; bytes_used: number }
 }
 
+export interface OrganizationAuditEntry {
+  id: string
+  actor_username: string | null
+  action: string
+  target_type: string
+  target_id: string | null
+  changes: Record<string, unknown>
+  created_at: string
+}
+
 export type OrganizationRole =
   | 'owner'
   | 'admin'

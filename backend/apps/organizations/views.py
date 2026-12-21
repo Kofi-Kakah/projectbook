@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.views import enforce_csrf
+from apps.activity.services import record_activity
 
 from .models import Organization, OrganizationMember
 from .permissions import (
@@ -69,7 +70,20 @@ class OrganizationDetailView(APIView):
             context={'request': request},
         )
         serializer.is_valid(raise_exception=True)
+        changes = {
+            field: {
+                'from': getattr(organization, field),
+                'to': value,
+            }
+            for field, value in serializer.validated_data.items()
+        }
         serializer.save()
+        record_activity(
+            organization=organization, actor=request.user,
+            action='organization_settings_updated',
+            target_type='organization', target_id=organization.id,
+            changes=changes,
+        )
         return Response(OrganizationSerializer(
             organization,
             context={'request': request},
@@ -92,6 +106,11 @@ class OrganizationLogoView(APIView):
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        record_activity(
+            organization=organization, actor=request.user,
+            action='organization_logo_updated',
+            target_type='organization', target_id=organization.id,
+        )
         return Response(OrganizationSerializer(
             organization,
             context={'request': request},
@@ -131,6 +150,11 @@ class OrganizationMemberListCreateView(ListCreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         member = serializer.save()
+        record_activity(
+            organization=organization, actor=request.user,
+            action='member_added', target_type='member',
+            target_id=member.user_id, changes={'role': member.role},
+        )
         return Response(
             OrganizationMemberSerializer(
                 member,
@@ -166,7 +190,14 @@ class OrganizationMemberDetailView(APIView):
         serializer.is_valid(raise_exception=True)
         new_role = serializer.validated_data['role']
         require_role_update(actor, target, new_role)
+        old_role = target.role
         serializer.save()
+        record_activity(
+            organization=organization, actor=request.user,
+            action='member_role_changed', target_type='member',
+            target_id=target.user_id,
+            changes={'role': {'from': old_role, 'to': new_role}},
+        )
         return Response(
             OrganizationMemberSerializer(
                 target,
@@ -177,6 +208,11 @@ class OrganizationMemberDetailView(APIView):
     def delete(self, request, organization_id, user_id):
         organization, actor, target = self.get_context()
         require_removal(actor, target)
+        record_activity(
+            organization=organization, actor=request.user,
+            action='member_removed', target_type='member',
+            target_id=target.user_id, changes={'role': target.role},
+        )
         target.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -199,6 +235,13 @@ class OrganizationOwnershipTransferView(APIView):
             user_id=serializer.validated_data['user_id'],
         )
         require_transfer(actor, target)
+
+        record_activity(
+            organization=organization, actor=request.user,
+            action='ownership_transferred', target_type='organization',
+            target_id=organization.id,
+            changes={'new_owner_id': str(target.user_id)},
+        )
 
         organization.owner = target.user
         organization.save(update_fields=['owner', 'updated_at'])

@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.notifications.services import create_notification
+from apps.activity.services import record_activity
 from apps.organizations.permissions import (
     get_organization_or_404,
     require_management,
@@ -53,6 +54,12 @@ class OrganizationInvitationListCreateView(ListAPIView):
         )
         serializer.is_valid(raise_exception=True)
         invitation = serializer.save()
+        record_activity(
+            organization=organization, actor=request.user,
+            action='invitation_created', target_type='invitation',
+            target_id=invitation.id,
+            changes={'email': invitation.email, 'role': invitation.role},
+        )
         recipient = User.objects.filter(
             email__iexact=invitation.email,
             is_active=True,
@@ -97,6 +104,11 @@ class OrganizationInvitationRevokeView(APIView):
             'revoked_at',
             'updated_at',
         ])
+        record_activity(
+            organization=organization, actor=request.user,
+            action='invitation_revoked', target_type='invitation',
+            target_id=invitation.id, changes={'email': invitation.email},
+        )
         return Response(
             OrganizationInvitationSerializer(
                 invitation,

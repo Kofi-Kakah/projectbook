@@ -23,6 +23,11 @@
 .admin-breakdowns section { padding: 1rem; border: 1px solid var(--glass-border); border-radius: 12px; background: var(--color-surface); }
 .admin-breakdowns h2 { font-size: 1rem; margin: 0 0 0.75rem; text-transform: capitalize; }
 .admin-breakdowns p { display: flex; justify-content: space-between; gap: 1rem; margin: 0.5rem 0; text-transform: capitalize; }
+.audit-list { display: grid; gap: 0.75rem; margin-top: 1rem; }
+.audit-entry { padding: 1rem; display: grid; gap: 0.5rem; }
+.audit-entry > div { display: flex; justify-content: space-between; gap: 1rem; text-transform: capitalize; }
+.audit-entry span, .audit-entry time { color: var(--color-muted, #a8b3c4); font-size: 0.85rem; }
+.audit-entry pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.78rem; }
 
 .auth-brand {
   display: flex;

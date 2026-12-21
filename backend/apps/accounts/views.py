@@ -10,6 +10,10 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenViewBase
+from rest_framework_simplejwt.tokens import AccessToken
+
+from apps.activity.services import record_activity
+from apps.organizations.models import OrganizationMember
 
 from .serializers import (
     AccountDeletionSerializer,
@@ -91,6 +95,18 @@ class LoginView(TokenViewBase):
     def post(self, request, *args, **kwargs):
         response = super().post(request, *args, **kwargs)
         set_refresh_cookie(response, response.data['refresh'])
+        user_id = AccessToken(response.data['access'])['user_id']
+        memberships = OrganizationMember.objects.filter(
+            user_id=user_id,
+        ).select_related('organization', 'user')
+        for membership in memberships:
+            record_activity(
+                organization=membership.organization,
+                actor=membership.user,
+                action='user_login',
+                target_type='user',
+                target_id=user_id,
+            )
         return response
 
 

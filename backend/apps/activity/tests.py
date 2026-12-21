@@ -166,3 +166,25 @@ class OrganizationActivityFeedTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['count'], 1)
         self.assertEqual(response.data['results'][0]['action'], 'file_uploaded')
+
+    def test_audit_log_is_admin_only_and_contains_project_task_events(self):
+        ProjectActivity.objects.create(
+            project=self.project, actor=self.owner, action='updated',
+            changes={'name': {'from': 'Before', 'to': 'After'}},
+        )
+        TaskActivity.objects.create(
+            task=self.task, actor=self.owner, action='moved',
+            changes={'status': {'from': 'todo', 'to': 'completed'}},
+        )
+        url = f'/api/v1/organizations/{self.organization.id}/audit-logs/'
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['count'], 2)
+        self.assertEqual(
+            {(entry['target_type'], entry['action']) for entry in response.data['results']},
+            {('project', 'updated'), ('task', 'moved')},
+        )
+
+        self.client.force_authenticate(user=self.member)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

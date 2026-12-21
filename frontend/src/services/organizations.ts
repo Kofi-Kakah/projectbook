@@ -8,6 +8,7 @@ import type {
   OrganizationInvitation,
   OrganizationRole,
   OrganizationAdminOverview,
+  OrganizationAuditEntry,
 } from '../types/organization'
 
 export async function getOrganizationAdminOverview(
@@ -17,6 +18,15 @@ export async function getOrganizationAdminOverview(
     `/organizations/${organizationId}/admin/overview/`,
   )
   return response.data
+}
+
+export async function listOrganizationAuditLogs(
+  organizationId: string,
+): Promise<OrganizationAuditEntry[]> {
+  const response = await apiClient.get<{ results: OrganizationAuditEntry[] }>(
+    `/organizations/${organizationId}/audit-logs/`,
+  )
+  return response.data.results
 }
 
 export async function createOrganization(
