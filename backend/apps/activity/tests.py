@@ -188,3 +188,25 @@ class OrganizationActivityFeedTests(APITestCase):
         self.client.force_authenticate(user=self.member)
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_audit_log_is_paginated_to_twenty_rows(self):
+        Activity.objects.bulk_create([
+            Activity(
+                organization=self.organization,
+                actor=self.owner,
+                action=f'profiled_event_{index}',
+                target_type='organization',
+            )
+            for index in range(23)
+        ])
+        url = f'/api/v1/organizations/{self.organization.id}/audit-logs/'
+
+        first_page = self.client.get(url)
+        self.assertEqual(first_page.status_code, status.HTTP_200_OK)
+        self.assertEqual(first_page.data['count'], 23)
+        self.assertEqual(len(first_page.data['results']), 20)
+        self.assertIsNotNone(first_page.data['next'])
+
+        second_page = self.client.get(url, {'page': 2, 'page_size': 20})
+        self.assertEqual(second_page.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(second_page.data['results']), 3)

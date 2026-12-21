@@ -17,10 +17,16 @@ export const apiClient = axios.create({
   },
 })
 
+function isPublicAuthRequest(url?: string): boolean {
+  return ['/auth/register/', '/auth/login/', '/auth/csrf/'].some((path) =>
+    url?.includes(path),
+  )
+}
+
 apiClient.interceptors.request.use((config) => {
   const accessToken = useAuthStore.getState().accessToken
 
-  if (accessToken) {
+  if (accessToken && !isPublicAuthRequest(config.url)) {
     config.headers.Authorization = `Bearer ${accessToken}`
   }
 
@@ -31,6 +37,12 @@ apiClient.interceptors.request.use((config) => {
 
   return config
 })
+
+let onUnauthorizedHandler: (() => void) | null = null
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  onUnauthorizedHandler = handler
+}
 
 let isRefreshing = false
 let refreshQueue: Array<{
@@ -45,6 +57,7 @@ apiClient.interceptors.response.use(
     if (
       error.response?.status !== 401 ||
       originalRequest._retry ||
+      isPublicAuthRequest(originalRequest.url) ||
       originalRequest.url?.includes('/auth/token/refresh/')
     ) {
       return Promise.reject(error)
@@ -85,7 +98,11 @@ apiClient.interceptors.response.use(
       refreshQueue.forEach(({ reject }) => reject(refreshError))
       refreshQueue = []
       useAuthStore.getState().clearSession()
-      window.location.href = '/login'
+      if (onUnauthorizedHandler) {
+        onUnauthorizedHandler()
+      } else {
+        window.location.href = '/login'
+      }
       return Promise.reject(refreshError)
     } finally {
       isRefreshing = false

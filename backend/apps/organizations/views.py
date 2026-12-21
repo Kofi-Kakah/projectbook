@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.generics import CreateAPIView, ListCreateAPIView
@@ -11,9 +12,8 @@ from apps.activity.services import record_activity
 
 from .models import Organization, OrganizationMember
 from .permissions import (
-    get_organization_or_404,
+    get_org_and_membership,
     require_management,
-    require_member,
     require_removal,
     require_role_update,
     require_transfer,
@@ -39,18 +39,20 @@ class OrganizationListView(ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        membership_exists = OrganizationMember.objects.filter(
+            organization_id=OuterRef('pk'),
+            user_id=self.request.user.pk,
+        )
         return Organization.objects.filter(
-            members__user=self.request.user,
-        ).select_related('owner').distinct()
+            Exists(membership_exists),
+        ).select_related('owner')
 
 
 class OrganizationDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get_context(self, organization_id):
-        organization = get_organization_or_404(organization_id)
-        actor = require_member(organization, self.request.user)
-        return organization, actor
+        return get_org_and_membership(organization_id, self.request.user)
 
     def get(self, request, organization_id):
         organization, _ = self.get_context(organization_id)
@@ -95,8 +97,10 @@ class OrganizationLogoView(APIView):
 
     @enforce_csrf
     def patch(self, request, organization_id):
-        organization = get_organization_or_404(organization_id)
-        actor = require_member(organization, request.user)
+        organization, actor = get_org_and_membership(
+            organization_id,
+            request.user,
+        )
         require_management(actor)
         serializer = OrganizationLogoSerializer(
             organization,
@@ -120,12 +124,19 @@ class OrganizationLogoView(APIView):
 class OrganizationMemberListCreateView(ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
-    def get_organization(self):
-        organization = get_organization_or_404(
-            self.kwargs['organization_id']
+    def get_organization_and_actor(self):
+        cached = getattr(self, '_org_ctx', None)
+        if cached is not None:
+            return cached
+        ctx = get_org_and_membership(
+            self.kwargs['organization_id'],
+            self.request.user,
         )
-        require_member(organization, self.request.user)
-        return organization
+        self._org_ctx = ctx
+        return ctx
+
+    def get_organization(self):
+        return self.get_organization_and_actor()[0]
 
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -144,8 +155,7 @@ class OrganizationMemberListCreateView(ListCreateAPIView):
         ).select_related('user')
 
     def create(self, request, *args, **kwargs):
-        organization = self.get_organization()
-        actor = require_member(organization, request.user)
+        organization, actor = self.get_organization_and_actor()
         require_management(actor)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -168,10 +178,10 @@ class OrganizationMemberDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get_context(self):
-        organization = get_organization_or_404(
-            self.kwargs['organization_id']
+        organization, actor = get_org_and_membership(
+            self.kwargs['organization_id'],
+            self.request.user,
         )
-        actor = require_member(organization, self.request.user)
         target = get_object_or_404(
             OrganizationMember.objects.select_related('user'),
             organization=organization,
@@ -222,8 +232,10 @@ class OrganizationOwnershipTransferView(APIView):
 
     @transaction.atomic
     def post(self, request, organization_id):
-        organization = get_organization_or_404(organization_id)
-        actor = require_member(organization, request.user)
+        organization, actor = get_org_and_membership(
+            organization_id,
+            request.user,
+        )
         serializer = OrganizationOwnershipTransferSerializer(
             data=request.data,
             context={'request': request},

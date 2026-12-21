@@ -1,11 +1,13 @@
 import axios from 'axios'
-import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import {
   acceptInvitation,
   rejectInvitation,
 } from '../../services/auth'
+import { LoadingSkeleton } from '../../components/ui/LoadingSkeleton'
 
 function getErrorMessage(error: unknown): string {
   if (!axios.isAxiosError(error)) {
@@ -28,7 +30,6 @@ function getErrorMessage(error: unknown): string {
 export function InvitationPage({ action }: {
   action: 'accept' | 'reject'
 }) {
-  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const token = searchParams.get('token')
   const [status, setStatus] = useState<
@@ -39,42 +40,29 @@ export function InvitationPage({ action }: {
       ? 'Review this organization invitation.'
       : 'The invitation link is missing its token.',
   )
+  const invitationMutation = useMutation({
+    mutationFn: () => {
+      if (!token) throw new Error('The invitation link is missing its token.')
+      return action === 'accept'
+        ? acceptInvitation(token)
+        : rejectInvitation(token)
+    },
+  })
 
-  useEffect(() => {
-    if (status !== 'loading') {
-      return
+  async function processInvitation() {
+    setStatus('loading')
+    setMessage('Processing invitation...')
+    try {
+      const invitation = await invitationMutation.mutateAsync()
+      setStatus('success')
+      setMessage(action === 'accept'
+        ? `Invitation accepted for ${invitation.email}.`
+        : `Invitation rejected for ${invitation.email}.`)
+    } catch (error) {
+      setStatus('error')
+      setMessage(getErrorMessage(error))
     }
-    let active = true
-    const operation = action === 'accept'
-      ? acceptInvitation
-      : rejectInvitation
-
-    if (!token) {
-      return
-    }
-
-    operation(token)
-      .then((invitation) => {
-        if (active) {
-          setStatus('success')
-          setMessage(
-            action === 'accept'
-              ? `Invitation accepted for ${invitation.email}.`
-              : `Invitation rejected for ${invitation.email}.`,
-          )
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setStatus('error')
-          setMessage(getErrorMessage(error))
-        }
-      })
-
-    return () => {
-      active = false
-    }
-  }, [action, status, token])
+  }
 
   return (
     <main className="auth-shell">
@@ -98,10 +86,7 @@ export function InvitationPage({ action }: {
           <button
             className="btn btn-primary auth-submit"
             type="button"
-            onClick={() => {
-              setStatus('loading')
-              setMessage('Processing invitation...')
-            }}
+            onClick={() => void processInvitation()}
           >
             {action === 'accept'
               ? 'Accept invitation'
@@ -109,14 +94,12 @@ export function InvitationPage({ action }: {
           </button>
         )}
 
+        {invitationMutation.isPending && <LoadingSkeleton lines={2} label="Processing invitation" />}
+
         {status === 'success' && (
-          <button
-            className="btn btn-secondary auth-submit"
-            type="button"
-            onClick={() => navigate('/')}
-          >
+          <Link className="btn btn-secondary auth-submit" to="/">
             Continue
-          </button>
+          </Link>
         )}
       </section>
     </main>

@@ -1,6 +1,7 @@
 import axios from 'axios'
-import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { listOrganizationMembers } from '../../services/organizations'
 import {
@@ -16,15 +17,14 @@ import {
   updateProjectMemberRole,
 } from '../../services/projects'
 import { useAuthStore } from '../../stores/authStore'
-import type { OrganizationMember } from '../../types/organization'
+import { Dropdown } from '../../components/ui/Dropdown'
 import type {
-  Project,
-  ProjectActivity,
   ProjectMember,
   ProjectMemberRole,
   ProjectPriority,
   ProjectStatus,
 } from '../../types/project'
+import { LoadingSkeleton } from '../../components/ui/LoadingSkeleton'
 
 function getErrorMessage(error: unknown): string {
   if (!axios.isAxiosError(error)) {
@@ -46,56 +46,35 @@ function getErrorMessage(error: unknown): string {
 
 export function ProjectDetailPage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const currentUser = useAuthStore((state) => state.user)
   const { organizationId, projectId } = useParams()
-  const [project, setProject] = useState<Project | null>(null)
-  const [activities, setActivities] = useState<ProjectActivity[]>([])
-  const [members, setMembers] = useState<OrganizationMember[]>([])
-  const [projectMembers, setProjectMembers] = useState<
-    ProjectMember[]
-  >([])
+  const detailQuery = useQuery({
+    queryKey: ['project-detail-bundle', organizationId, projectId],
+    queryFn: async () => {
+      const [projectResult, activitiesResult, membersResult, projectMembersResult] = await Promise.all([
+        getProject(projectId!),
+        listProjectActivities(projectId!),
+        listOrganizationMembers(organizationId!),
+        listProjectMembers(projectId!),
+      ])
+      return { projectResult, activitiesResult, membersResult, projectMembersResult }
+    },
+    enabled: Boolean(organizationId && projectId),
+    staleTime: 30_000,
+  })
+  const project = detailQuery.data?.projectResult ?? null
+  const activities = detailQuery.data?.activitiesResult ?? []
+  const members = detailQuery.data?.membersResult ?? []
+  const projectMembers = detailQuery.data?.projectMembersResult ?? []
   const [memberEmail, setMemberEmail] = useState('')
   const [memberRole, setMemberRole] =
     useState<ProjectMemberRole>('member')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
-  const [submitting, setSubmitting] = useState(false)
 
-  useEffect(() => {
-    let active = true
-    if (!projectId || !organizationId) {
-      return
-    }
-
-    Promise.all([
-      getProject(projectId),
-      listProjectActivities(projectId),
-      listOrganizationMembers(organizationId),
-      listProjectMembers(projectId),
-    ])
-      .then(([
-        projectResult,
-        activitiesResult,
-        membersResult,
-        projectMembersResult,
-      ]) => {
-        if (active) {
-          setProject(projectResult)
-          setActivities(activitiesResult)
-          setMembers(membersResult)
-          setProjectMembers(projectMembersResult)
-        }
-      })
-      .catch((loadError) => {
-        if (active) {
-          setError(getErrorMessage(loadError))
-        }
-      })
-
-    return () => {
-      active = false
-    }
-  }, [organizationId, projectId])
+  const invalidateBundle = () =>
+    queryClient.invalidateQueries({ queryKey: ['project-detail-bundle', organizationId, projectId] })
 
   const currentOrganizationMember = members.find(
     (member) => member.user === currentUser?.id,
@@ -116,31 +95,126 @@ export function ProjectDetailPage() {
     project?.project_manager === currentUser?.id ||
     currentProjectMember?.role === 'project_manager'
 
-  async function reloadProjectMembers() {
-    if (!projectId) {
-      return
-    }
-    setProjectMembers(await listProjectMembers(projectId))
-  }
+  const addMemberMutation = useMutation({
+    mutationFn: () => addProjectMember(projectId!, memberEmail, memberRole),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async () => {
+      setMemberEmail('')
+      setSuccess('Project member added.')
+      await invalidateBundle()
+    },
+    onError: (addError) => setError(getErrorMessage(addError)),
+  })
+
+  const memberRoleMutation = useMutation({
+    mutationFn: ({ member, role }: { member: ProjectMember; role: ProjectMemberRole }) =>
+      updateProjectMemberRole(projectId!, member.user, role),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async (_data, { member }) => {
+      setSuccess(`${member.username}'s project role updated.`)
+      await invalidateBundle()
+    },
+    onError: (updateError) => setError(getErrorMessage(updateError)),
+  })
+
+  const removeMemberMutation = useMutation({
+    mutationFn: (member: ProjectMember) =>
+      removeProjectMember(projectId!, member.user),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async (_data, member) => {
+      setSuccess(`${member.username} removed from project.`)
+      await invalidateBundle()
+    },
+    onError: (removeError) => setError(getErrorMessage(removeError)),
+  })
+
+  const updateProjectMutation = useMutation({
+    mutationFn: (changes: {
+      status?: ProjectStatus
+      priority?: ProjectPriority
+      project_manager_id?: string | null
+      progress_percentage?: number
+    }) => updateProject(projectId!, changes),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async () => {
+      setSuccess('Project updated.')
+      await Promise.all([
+        invalidateBundle(),
+        queryClient.invalidateQueries({ queryKey: ['projects', organizationId] }),
+      ])
+    },
+    onError: (updateError) => setError(getErrorMessage(updateError)),
+  })
+
+  const archiveMutation = useMutation({
+    mutationFn: () => archiveProject(projectId!),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async () => {
+      setSuccess('Project archived.')
+      await Promise.all([
+        invalidateBundle(),
+        queryClient.invalidateQueries({ queryKey: ['projects', organizationId] }),
+      ])
+    },
+    onError: (updateError) => setError(getErrorMessage(updateError)),
+  })
+
+  const restoreMutation = useMutation({
+    mutationFn: () => restoreProject(projectId!),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async () => {
+      setSuccess('Project restored.')
+      await Promise.all([
+        invalidateBundle(),
+        queryClient.invalidateQueries({ queryKey: ['projects', organizationId] }),
+      ])
+    },
+    onError: (updateError) => setError(getErrorMessage(updateError)),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteProject(projectId!),
+    onMutate: () => setError(''),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['projects', organizationId] })
+      navigate(`/organizations/${organizationId}/projects`)
+    },
+    onError: (deleteError) => setError(getErrorMessage(deleteError)),
+  })
+
+  const submitting =
+    addMemberMutation.isPending ||
+    memberRoleMutation.isPending ||
+    removeMemberMutation.isPending ||
+    updateProjectMutation.isPending ||
+    archiveMutation.isPending ||
+    restoreMutation.isPending ||
+    deleteMutation.isPending
 
   async function onAddMember(event: React.FormEvent) {
     event.preventDefault()
     if (!projectId || !memberEmail) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await addProjectMember(projectId, memberEmail, memberRole)
-      setMemberEmail('')
-      setSuccess('Project member added.')
-      await reloadProjectMembers()
-    } catch (addError) {
-      setError(getErrorMessage(addError))
-    } finally {
-      setSubmitting(false)
-    }
+    await addMemberMutation.mutateAsync().catch(() => undefined)
   }
 
   async function onMemberRole(
@@ -150,18 +224,7 @@ export function ProjectDetailPage() {
     if (!projectId) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await updateProjectMemberRole(projectId, member.user, role)
-      setSuccess(`${member.username}'s project role updated.`)
-      await reloadProjectMembers()
-    } catch (updateError) {
-      setError(getErrorMessage(updateError))
-    } finally {
-      setSubmitting(false)
-    }
+    await memberRoleMutation.mutateAsync({ member, role }).catch(() => undefined)
   }
 
   async function onRemoveMember(member: ProjectMember) {
@@ -171,18 +234,7 @@ export function ProjectDetailPage() {
     ) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await removeProjectMember(projectId, member.user)
-      setSuccess(`${member.username} removed from project.`)
-      await reloadProjectMembers()
-    } catch (removeError) {
-      setError(getErrorMessage(removeError))
-    } finally {
-      setSubmitting(false)
-    }
+    await removeMemberMutation.mutateAsync(member).catch(() => undefined)
   }
 
   async function saveChanges(
@@ -196,55 +248,21 @@ export function ProjectDetailPage() {
     if (!projectId) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      const updated = await updateProject(projectId, changes)
-      setProject(updated)
-      setActivities(await listProjectActivities(projectId))
-      setSuccess('Project updated.')
-    } catch (updateError) {
-      setError(getErrorMessage(updateError))
-    } finally {
-      setSubmitting(false)
-    }
+    await updateProjectMutation.mutateAsync(changes).catch(() => undefined)
   }
 
   async function onArchive() {
     if (!projectId) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      setProject(await archiveProject(projectId))
-      setActivities(await listProjectActivities(projectId))
-      setSuccess('Project archived.')
-    } catch (updateError) {
-      setError(getErrorMessage(updateError))
-    } finally {
-      setSubmitting(false)
-    }
+    await archiveMutation.mutateAsync().catch(() => undefined)
   }
 
   async function onRestore() {
     if (!projectId) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      setProject(await restoreProject(projectId))
-      setActivities(await listProjectActivities(projectId))
-      setSuccess('Project restored.')
-    } catch (updateError) {
-      setError(getErrorMessage(updateError))
-    } finally {
-      setSubmitting(false)
-    }
+    await restoreMutation.mutateAsync().catch(() => undefined)
   }
 
   async function onDelete() {
@@ -254,24 +272,24 @@ export function ProjectDetailPage() {
     ) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    try {
-      await deleteProject(projectId)
-      navigate(`/organizations/${organizationId}/projects`)
-    } catch (deleteError) {
-      setError(getErrorMessage(deleteError))
-    } finally {
-      setSubmitting(false)
-    }
+    await deleteMutation.mutateAsync().catch(() => undefined)
   }
 
   if (!project) {
+    if (detailQuery.isPending) {
+      return (
+        <main className="auth-shell settings-shell">
+          <section className="auth-card glass-panel settings-card">
+            <LoadingSkeleton variant="form" count={6} label="Loading project details" />
+          </section>
+        </main>
+      )
+    }
     return (
       <main className="auth-shell">
         <section className="auth-card glass-panel">
           <p className="auth-subtitle">
-            {error || 'Loading project...'}
+            {error || (detailQuery.error ? getErrorMessage(detailQuery.error) : 'Project not found.')}
           </p>
         </section>
       </main>
@@ -293,43 +311,45 @@ export function ProjectDetailPage() {
         <label className="label" htmlFor="project-status">
           Status
         </label>
-        <select
+        <Dropdown
           id="project-status"
-          className="input"
           value={project.status}
+          ariaLabel="Project status"
+          options={[
+            { value: 'planning', label: 'Planning' },
+            { value: 'active', label: 'Active' },
+            { value: 'on_hold', label: 'On Hold' },
+            { value: 'completed', label: 'Completed' },
+            { value: 'cancelled', label: 'Cancelled' },
+          ]}
           disabled={submitting || !canManageProject}
-          onChange={(event) =>
+          onChange={(value) =>
             void saveChanges({
-              status: event.target.value as ProjectStatus,
+              status: value as ProjectStatus,
             })
           }
-        >
-          <option value="planning">Planning</option>
-          <option value="active">Active</option>
-          <option value="on_hold">On Hold</option>
-          <option value="completed">Completed</option>
-          <option value="cancelled">Cancelled</option>
-        </select>
+        />
 
         <label className="label" htmlFor="project-priority">
           Priority
         </label>
-        <select
+        <Dropdown
           id="project-priority"
-          className="input"
           value={project.priority}
+          ariaLabel="Project priority"
+          options={[
+            { value: 'low', label: 'Low' },
+            { value: 'medium', label: 'Medium' },
+            { value: 'high', label: 'High' },
+            { value: 'urgent', label: 'Urgent' },
+          ]}
           disabled={submitting || !canManageProject}
-          onChange={(event) =>
+          onChange={(value) =>
             void saveChanges({
-              priority: event.target.value as ProjectPriority,
+              priority: value as ProjectPriority,
             })
           }
-        >
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-          <option value="urgent">Urgent</option>
-        </select>
+        />
 
         <label className="label" htmlFor="project-progress">
           Progress ({project.progress_percentage}%)
@@ -358,24 +378,24 @@ export function ProjectDetailPage() {
         <label className="label" htmlFor="project-manager">
           Project manager
         </label>
-        <select
+        <Dropdown
           id="project-manager"
-          className="input"
           value={project.project_manager ?? ''}
+          ariaLabel="Project manager"
+          options={[
+            { value: '', label: 'Unassigned' },
+            ...members.map((member) => ({
+              value: member.user,
+              label: `${member.username} (${member.role})`,
+            })),
+          ]}
           disabled={submitting || !canManageProject}
-          onChange={(event) =>
+          onChange={(value) =>
             void saveChanges({
-              project_manager_id: event.target.value || null,
+              project_manager_id: value || null,
             })
           }
-        >
-          <option value="">Unassigned</option>
-          {members.map((member) => (
-            <option key={member.id} value={member.user}>
-              {member.username} ({member.role})
-            </option>
-          ))}
-        </select>
+        />
 
         <div className="project-actions">
           {project.archived_at ? (
@@ -407,17 +427,12 @@ export function ProjectDetailPage() {
           </button>
         </div>
 
-        <button
+        <Link
           className="btn btn-primary auth-submit"
-          type="button"
-          onClick={() =>
-            navigate(
-              `/organizations/${organizationId}/projects/${projectId}/tasks`,
-            )
-          }
+          to={`/organizations/${organizationId}/projects/${projectId}/tasks`}
         >
           View tasks
-        </button>
+        </Link>
 
         <h2>Project members</h2>
         {canManageMembers && (
@@ -435,20 +450,17 @@ export function ProjectDetailPage() {
             <label className="label" htmlFor="project-member-role">
               Project role
             </label>
-            <select
+            <Dropdown
               id="project-member-role"
-              className="input"
               value={memberRole}
-              onChange={(event) =>
-                setMemberRole(
-                  event.target.value as ProjectMemberRole,
-                )
-              }
-            >
-              <option value="project_manager">Project Manager</option>
-              <option value="member">Member</option>
-              <option value="guest">Guest</option>
-            </select>
+              ariaLabel="Project member role"
+              options={[
+                { value: 'project_manager', label: 'Project Manager' },
+                { value: 'member', label: 'Member' },
+                { value: 'guest', label: 'Guest' },
+              ]}
+              onChange={(value) => setMemberRole(value as ProjectMemberRole)}
+            />
             <button
               className="btn btn-primary auth-submit"
               type="submit"
@@ -469,23 +481,22 @@ export function ProjectDetailPage() {
               {canManageMembers &&
               member.user !== project.project_manager ? (
                 <div className="member-actions">
-                  <select
-                    className="input"
+                  <Dropdown
                     value={member.role}
+                    ariaLabel={`Role for ${member.username}`}
+                    options={[
+                      { value: 'project_manager', label: 'Project Manager' },
+                      { value: 'member', label: 'Member' },
+                      { value: 'guest', label: 'Guest' },
+                    ]}
                     disabled={submitting}
-                    onChange={(event) =>
+                    onChange={(value) =>
                       void onMemberRole(
                         member,
-                        event.target.value as ProjectMemberRole,
+                        value as ProjectMemberRole,
                       )
                     }
-                  >
-                    <option value="project_manager">
-                      Project Manager
-                    </option>
-                    <option value="member">Member</option>
-                    <option value="guest">Guest</option>
-                  </select>
+                  />
                   <button
                     className="btn btn-danger"
                     type="button"
@@ -517,15 +528,12 @@ export function ProjectDetailPage() {
         </div>
 
         <p className="auth-switch">
-          <button
-            type="button"
+          <Link
             className="auth-link"
-            onClick={() =>
-              navigate(`/organizations/${organizationId}/projects`)
-            }
+            to={`/organizations/${organizationId}/projects`}
           >
             Back to projects
-          </button>
+          </Link>
         </p>
       </section>
     </main>

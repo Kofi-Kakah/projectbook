@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import axios from 'axios'
-import { useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { z } from 'zod'
 
 import {
@@ -50,12 +50,21 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function PasswordResetPage() {
-  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const token = searchParams.get('token')
-  const [serverError, setServerError] = useState('')
-  const [successMessage, setSuccessMessage] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+  const requestMutation = useMutation({
+    mutationFn: (values: RequestValues) => requestPasswordReset(values),
+  })
+  const confirmMutation = useMutation({
+    mutationFn: (values: ConfirmValues) => {
+      if (!token) throw new Error('The reset link is missing its token.')
+      return confirmPasswordReset({ token, ...values })
+    },
+  })
+  const submitting = requestMutation.isPending || confirmMutation.isPending
+  const activeError = token ? confirmMutation.error : requestMutation.error
+  const serverError = activeError ? getErrorMessage(activeError) : ''
+  const successMessage = (token ? confirmMutation.data : requestMutation.data)?.message ?? ''
 
   const requestForm = useForm<RequestValues>({
     resolver: zodResolver(requestSchema),
@@ -70,37 +79,13 @@ export function PasswordResetPage() {
   })
 
   async function onRequest(values: RequestValues) {
-    setServerError('')
-    setSubmitting(true)
-    try {
-      const response = await requestPasswordReset(values)
-      setSuccessMessage(response.message)
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
-    }
+    requestMutation.reset()
+    await requestMutation.mutateAsync(values).catch(() => undefined)
   }
 
   async function onConfirm(values: ConfirmValues) {
-    if (!token) {
-      setServerError('The reset link is missing its token.')
-      return
-    }
-
-    setServerError('')
-    setSubmitting(true)
-    try {
-      const response = await confirmPasswordReset({
-        token,
-        ...values,
-      })
-      setSuccessMessage(response.message)
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
-    }
+    confirmMutation.reset()
+    await confirmMutation.mutateAsync(values).catch(() => undefined)
   }
 
   return (
@@ -108,7 +93,7 @@ export function PasswordResetPage() {
       <section className="auth-card glass-panel">
         <div className="auth-brand">
           <span className="auth-brand-mark">P</span>
-          <span>ProjectFlow</span>
+          <span>Projectbook</span>
         </div>
         <h1>{token ? 'Choose a new password' : 'Reset your password'}</h1>
         <p className="auth-subtitle">
@@ -213,13 +198,9 @@ export function PasswordResetPage() {
         )}
 
         <p className="auth-switch">
-          <button
-            type="button"
-            className="auth-link"
-            onClick={() => navigate('/login')}
-          >
+          <Link className="auth-link" to="/login">
             Back to sign in
-          </button>
+          </Link>
         </p>
       </section>
     </main>

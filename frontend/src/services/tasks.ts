@@ -30,6 +30,7 @@ export async function listTasks(
         project_id: projectId,
         ...params,
         page,
+        page_size: 200,
       },
     })
     tasks.push(...response.data.results)

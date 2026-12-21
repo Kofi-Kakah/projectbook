@@ -17,11 +17,14 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { CalendarDays, GripVertical, Plus, Search } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { listTasks, moveTask } from '../../services/tasks'
 import type { Task, TaskStatus } from '../../types/project'
+import { Dropdown } from '../../components/ui/Dropdown'
+import { LoadingSkeleton } from '../../components/ui/LoadingSkeleton'
 
 const columns: Array<{ id: TaskStatus; label: string }> = [
   { id: 'todo', label: 'To Do' },
@@ -155,9 +158,14 @@ function BoardColumn({
 export function TasksPage() {
   const navigate = useNavigate()
   const { organizationId, projectId } = useParams()
-  const [tasks, setTasks] = useState<Task[]>([])
-  const [loading, setLoading] = useState(true)
-  const [moving, setMoving] = useState(false)
+  const queryClient = useQueryClient()
+  const tasksQuery = useQuery({
+    queryKey: ['tasks', projectId, { ordering: 'position' }],
+    queryFn: () => listTasks(projectId!, { ordering: 'position' }),
+    enabled: Boolean(projectId),
+    staleTime: 30_000,
+  })
+  const tasks = tasksQuery.data ?? []
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [priority, setPriority] = useState('')
@@ -170,40 +178,29 @@ export function TasksPage() {
     }),
   )
 
-  const refreshTasks = useCallback(async () => {
-    if (!projectId) return
-    setLoading(true)
-    try {
-      setTasks(await listTasks(projectId, { ordering: 'position' }))
-      setError('')
-    } catch (loadError) {
-      setError(getErrorMessage(loadError))
-    } finally {
-      setLoading(false)
-    }
-  }, [projectId])
-
-  useEffect(() => {
-    if (!projectId) return
-    let active = true
-    listTasks(projectId, { ordering: 'position' })
-      .then((result) => {
-        if (active) {
-          setTasks(result)
-          setError('')
-          setLoading(false)
-        }
-      })
-      .catch((loadError: unknown) => {
-        if (active) {
-          setError(getErrorMessage(loadError))
-          setLoading(false)
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [projectId])
+  const moveMutation = useMutation({
+    mutationFn: ({
+      taskId,
+      targetStatus,
+      position,
+    }: {
+      taskId: string
+      targetStatus: TaskStatus
+      position: number
+    }) => moveTask(taskId, targetStatus, position),
+    onMutate: () => setError(''),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['tasks', projectId] })
+    },
+    onError: (moveError) => {
+      setError(
+        axios.isAxiosError(moveError)
+          ? moveError.response?.data?.error?.message ?? 'Unable to move task.'
+          : 'Unable to move task.',
+      )
+    },
+  })
+  const moving = moveMutation.isPending
 
   const visibleTasks = useMemo(() => {
     const needle = search.trim().toLowerCase()
@@ -258,20 +255,7 @@ export function TasksPage() {
     const position = targetIndex < 0 ? targetColumn.length : targetIndex
     if (dragged.status === targetStatus && dragged.position === position) return
 
-    setMoving(true)
-    setError('')
-    try {
-      await moveTask(dragged.id, targetStatus, position)
-      await refreshTasks()
-    } catch (moveError) {
-      setError(
-        axios.isAxiosError(moveError)
-          ? moveError.response?.data?.error?.message ?? 'Unable to move task.'
-          : 'Unable to move task.',
-      )
-    } finally {
-      setMoving(false)
-    }
+    await moveMutation.mutateAsync({ taskId: dragged.id, targetStatus, position }).catch(() => undefined)
   }
 
   return (
@@ -282,16 +266,13 @@ export function TasksPage() {
           <h1>Kanban board</h1>
           <p className="auth-subtitle">Move tasks through the work stages and keep the team aligned.</p>
         </div>
-        <button
+        <Link
           className="btn btn-primary kanban-create-button"
-          type="button"
-          onClick={() => navigate(
-            `/organizations/${organizationId}/projects/${projectId}/tasks/new`,
-          )}
+          to={`/organizations/${organizationId}/projects/${projectId}/tasks/new`}
         >
           <Plus size={17} aria-hidden="true" />
           Create task
-        </button>
+        </Link>
       </header>
 
       <section className="kanban-toolbar glass-panel" aria-label="Board filters">
@@ -306,20 +287,30 @@ export function TasksPage() {
           />
         </label>
         <label className="sr-only" htmlFor="kanban-priority">Filter priority</label>
-        <select id="kanban-priority" className="input" value={priority} onChange={(event) => setPriority(event.target.value)}>
-          <option value="">All priorities</option>
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-          <option value="urgent">Urgent</option>
-        </select>
+        <Dropdown
+          id="kanban-priority"
+          ariaLabel="Filter priority"
+          value={priority}
+          options={[
+            { value: '', label: 'All priorities' },
+            { value: 'low', label: 'Low' },
+            { value: 'medium', label: 'Medium' },
+            { value: 'high', label: 'High' },
+            { value: 'urgent', label: 'Urgent' },
+          ]}
+          onChange={setPriority}
+        />
         <label className="sr-only" htmlFor="kanban-assignee">Filter assignee</label>
-        <select id="kanban-assignee" className="input" value={assignee} onChange={(event) => setAssignee(event.target.value)}>
-          <option value="">All assignees</option>
-          {assignees.map(([userId, username]) => (
-            <option key={userId} value={userId}>{username}</option>
-          ))}
-        </select>
+        <Dropdown
+          id="kanban-assignee"
+          ariaLabel="Filter assignee"
+          value={assignee}
+          options={[
+            { value: '', label: 'All assignees' },
+            ...assignees.map(([userId, username]) => ({ value: userId, label: username })),
+          ]}
+          onChange={setAssignee}
+        />
         <label className="sr-only" htmlFor="kanban-labels">Filter labels</label>
         <input
           id="kanban-labels"
@@ -332,8 +323,9 @@ export function TasksPage() {
 
       {error && <p className="auth-error kanban-error" role="alert">{error}</p>}
       {moving && <p className="kanban-sync" role="status">Saving task position…</p>}
-      {loading ? (
-        <p className="auth-subtitle" role="status">Loading board…</p>
+      {tasksQuery.error && <p className="auth-error kanban-error" role="alert">{getErrorMessage(tasksQuery.error)}</p>}
+      {tasksQuery.isPending ? (
+        <LoadingSkeleton variant="board" count={4} label="Loading task board" />
       ) : (
         <DndContext
           sensors={sensors}
@@ -353,16 +345,15 @@ export function TasksPage() {
           </div>
         </DndContext>
       )}
-      {!loading && visibleTasks.length === 0 && (
+      {!tasksQuery.isPending && visibleTasks.length === 0 && (
         <p className="kanban-no-results">No tasks match these filters.</p>
       )}
-      <button
+      <Link
         className="auth-link kanban-back-link"
-        type="button"
-        onClick={() => navigate(`/organizations/${organizationId}/projects/${projectId}`)}
+        to={`/organizations/${organizationId}/projects/${projectId}`}
       >
         Back to project
-      </button>
+      </Link>
     </main>
   )
 }

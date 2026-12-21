@@ -1,9 +1,9 @@
 import axios from 'axios'
-import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { Link, useParams } from 'react-router-dom'
 
 import { listProjects } from '../../services/projects'
-import type { Project } from '../../types/project'
+import { LoadingSkeleton } from '../../components/ui/LoadingSkeleton'
 
 function getErrorMessage(error: unknown): string {
   if (!axios.isAxiosError(error)) {
@@ -14,36 +14,15 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function ProjectsPage() {
-  const navigate = useNavigate()
   const { organizationId } = useParams()
-  const [projects, setProjects] = useState<Project[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    let active = true
-    if (!organizationId) {
-      return
-    }
-
-    listProjects(organizationId)
-      .then((result) => {
-        if (active) {
-          setProjects(result)
-          setLoading(false)
-        }
-      })
-      .catch((loadError) => {
-        if (active) {
-          setError(getErrorMessage(loadError))
-          setLoading(false)
-        }
-      })
-
-    return () => {
-      active = false
-    }
-  }, [organizationId])
+  const projectsQuery = useQuery({
+    queryKey: ['projects', organizationId],
+    queryFn: () => listProjects(organizationId!),
+    enabled: Boolean(organizationId),
+    staleTime: 30_000,
+  })
+  const projects = projectsQuery.data ?? []
+  const error = projectsQuery.error ? getErrorMessage(projectsQuery.error) : ''
 
   return (
     <main className="auth-shell settings-shell">
@@ -56,18 +35,15 @@ export function ProjectsPage() {
 
         {error && <p className="auth-error" role="alert">{error}</p>}
 
-        <button
+        <Link
           className="btn btn-primary auth-submit"
-          type="button"
-          onClick={() =>
-            navigate(`/organizations/${organizationId}/projects/new`)
-          }
+          to={`/organizations/${organizationId}/projects/new`}
         >
           Create project
-        </button>
+        </Link>
 
-        {loading ? (
-          <p className="auth-subtitle">Loading projects...</p>
+        {projectsQuery.isPending ? (
+          <LoadingSkeleton variant="list" count={4} label="Loading projects" />
         ) : projects.length === 0 ? (
           <p className="auth-subtitle">
             No projects have been created yet.
@@ -87,30 +63,21 @@ export function ProjectsPage() {
                     {project.progress_percentage}% complete
                   </span>
                 </div>
-                <button
+                <Link
                   className="btn btn-secondary"
-                  type="button"
-                  onClick={() =>
-                    navigate(
-                      `/organizations/${organizationId}/projects/${project.id}`,
-                    )
-                  }
+                  to={`/organizations/${organizationId}/projects/${project.id}`}
                 >
                   Open
-                </button>
+                </Link>
               </article>
             ))}
           </div>
         )}
 
         <p className="auth-switch">
-          <button
-            type="button"
-            className="auth-link"
-            onClick={() => navigate('/')}
-          >
+          <Link className="auth-link" to="/">
             Back to workspace
-          </button>
+          </Link>
         </p>
       </section>
     </main>

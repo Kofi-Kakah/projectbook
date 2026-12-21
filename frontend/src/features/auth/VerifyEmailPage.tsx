@@ -1,9 +1,11 @@
 import axios from 'axios'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 
 import { verifyEmail } from '../../services/auth'
 import { useAuthStore } from '../../stores/authStore'
+import { LoadingSkeleton } from '../../components/ui/LoadingSkeleton'
 
 function getErrorMessage(error: unknown): string {
   if (!axios.isAxiosError(error)) {
@@ -26,42 +28,22 @@ export function VerifyEmailPage() {
   const [searchParams] = useSearchParams()
   const token = searchParams.get('token')
   const setUser = useAuthStore((state) => state.setUser)
-  const [status, setStatus] = useState<
-    'loading' | 'success' | 'error'
-  >(token ? 'loading' : 'error')
-  const [message, setMessage] = useState(
-    token
-      ? 'Verifying your email...'
-      : 'The verification link is missing its token.',
-  )
-
+  const verificationQuery = useQuery({
+    queryKey: ['verify-email', token],
+    queryFn: () => verifyEmail(token!),
+    enabled: Boolean(token),
+    staleTime: Infinity,
+    retry: false,
+  })
+  const status = !token ? 'error' : verificationQuery.isPending ? 'loading' : verificationQuery.error ? 'error' : 'success'
+  const message = !token
+    ? 'The verification link is missing its token.'
+    : verificationQuery.error
+      ? getErrorMessage(verificationQuery.error)
+      : verificationQuery.data?.message ?? 'Verifying your email...'
   useEffect(() => {
-    let active = true
-    if (!token) {
-      return
-    }
-
-    verifyEmail(token)
-      .then((response) => {
-        if (!active) {
-          return
-        }
-        setUser(response.user)
-        setStatus('success')
-        setMessage(response.message)
-      })
-      .catch((error) => {
-        if (!active) {
-          return
-        }
-        setStatus('error')
-        setMessage(getErrorMessage(error))
-      })
-
-    return () => {
-      active = false
-    }
-  }, [token, setUser])
+    if (verificationQuery.data) setUser(verificationQuery.data.user)
+  }, [setUser, verificationQuery.data])
 
   return (
     <main className="auth-shell">
@@ -80,6 +62,7 @@ export function VerifyEmailPage() {
         >
           {message}
         </p>
+        {verificationQuery.isPending && <LoadingSkeleton lines={2} label="Verifying email address" />}
       </section>
     </main>
   )

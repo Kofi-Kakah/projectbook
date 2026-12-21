@@ -1,13 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import axios from 'axios'
-import { useEffect, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Controller, useForm } from 'react-hook-form'
 import { useNavigate, useParams } from 'react-router-dom'
 import { z } from 'zod'
 
 import { listOrganizationMembers } from '../../services/organizations'
 import { createProject } from '../../services/projects'
-import type { OrganizationMember } from '../../types/organization'
+import { Dropdown } from '../../components/ui/Dropdown'
+import { LoadingSkeleton } from '../../components/ui/LoadingSkeleton'
 
 const projectSchema = z
   .object({
@@ -68,12 +69,11 @@ function getErrorMessage(error: unknown): string {
 
 export function ProjectCreatePage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { organizationId } = useParams()
-  const [members, setMembers] = useState<OrganizationMember[]>([])
-  const [serverError, setServerError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors },
   } = useForm<ProjectValues>({
@@ -90,36 +90,17 @@ export function ProjectCreatePage() {
     },
   })
 
-  useEffect(() => {
-    let active = true
-    if (!organizationId) {
-      return
-    }
-    listOrganizationMembers(organizationId)
-      .then((result) => {
-        if (active) {
-          setMembers(result)
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setServerError(getErrorMessage(error))
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [organizationId])
-
-  async function onSubmit(values: ProjectValues) {
-    if (!organizationId) {
-      return
-    }
-    setServerError('')
-    setSubmitting(true)
-    try {
-      const project = await createProject({
-        organization_id: organizationId,
+  const membersQuery = useQuery({
+    queryKey: ['organization-members', organizationId],
+    queryFn: () => listOrganizationMembers(organizationId!),
+    enabled: Boolean(organizationId),
+    staleTime: 60_000,
+  })
+  const members = membersQuery.data ?? []
+  const createMutation = useMutation({
+    mutationFn: (values: ProjectValues) =>
+      createProject({
+        organization_id: organizationId!,
         name: values.name,
         key: values.key || undefined,
         description: values.description,
@@ -128,15 +109,21 @@ export function ProjectCreatePage() {
         start_date: values.start_date || null,
         deadline: values.deadline || null,
         project_manager_id: values.project_manager_id || null,
-      })
-      navigate(
-        `/organizations/${organizationId}/projects/${project.id}`,
-      )
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
+      }),
+    onSuccess: (project) => {
+      void queryClient.invalidateQueries({ queryKey: ['projects', organizationId] })
+      navigate(`/organizations/${organizationId}/projects/${project.id}`)
+    },
+  })
+  const serverError = createMutation.error ? getErrorMessage(createMutation.error) : ''
+  const submitting = createMutation.isPending
+
+  async function onSubmit(values: ProjectValues) {
+    if (!organizationId) {
+      return
     }
+    createMutation.reset()
+    await createMutation.mutateAsync(values).catch(() => undefined)
   }
 
   return (
@@ -151,7 +138,9 @@ export function ProjectCreatePage() {
         {serverError && (
           <p className="auth-error" role="alert">{serverError}</p>
         )}
-
+        {membersQuery.isPending ? (
+          <LoadingSkeleton variant="form" count={6} label="Loading organization members" />
+        ) : (
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <label className="label" htmlFor="project-name">Name</label>
           <input
@@ -187,31 +176,35 @@ export function ProjectCreatePage() {
           />
 
           <label className="label" htmlFor="project-status">Status</label>
-          <select
+          <Controller control={control} name="status" render={({ field }) => <Dropdown
             id="project-status"
-            className="input"
-            {...register('status')}
-          >
-            <option value="planning">Planning</option>
-            <option value="active">Active</option>
-            <option value="on_hold">On Hold</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
+            ariaLabel="Project status"
+            value={field.value}
+            options={[
+              { value: 'planning', label: 'Planning' },
+              { value: 'active', label: 'Active' },
+              { value: 'on_hold', label: 'On Hold' },
+              { value: 'completed', label: 'Completed' },
+              { value: 'cancelled', label: 'Cancelled' },
+            ]}
+            onChange={field.onChange}
+          />} />
 
           <label className="label" htmlFor="project-priority">
             Priority
           </label>
-          <select
+          <Controller control={control} name="priority" render={({ field }) => <Dropdown
             id="project-priority"
-            className="input"
-            {...register('priority')}
-          >
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="urgent">Urgent</option>
-          </select>
+            ariaLabel="Project priority"
+            value={field.value}
+            options={[
+              { value: 'low', label: 'Low' },
+              { value: 'medium', label: 'Medium' },
+              { value: 'high', label: 'High' },
+              { value: 'urgent', label: 'Urgent' },
+            ]}
+            onChange={field.onChange}
+          />} />
 
           <label className="label" htmlFor="project-start">
             Start date
@@ -239,18 +232,19 @@ export function ProjectCreatePage() {
           <label className="label" htmlFor="project-manager">
             Project manager
           </label>
-          <select
+          <Controller control={control} name="project_manager_id" render={({ field }) => <Dropdown
             id="project-manager"
-            className="input"
-            {...register('project_manager_id')}
-          >
-            <option value="">Unassigned</option>
-            {members.map((member) => (
-              <option key={member.id} value={member.user}>
-                {member.username} ({member.role})
-              </option>
-            ))}
-          </select>
+            ariaLabel="Project manager"
+            value={field.value}
+            options={[
+              { value: '', label: 'Unassigned' },
+              ...members.map((member) => ({
+                value: member.user,
+                label: `${member.username} (${member.role})`,
+              })),
+            ]}
+            onChange={field.onChange}
+          />} />
 
           <button
             className="btn btn-primary auth-submit"
@@ -260,6 +254,7 @@ export function ProjectCreatePage() {
             {submitting ? 'Creating...' : 'Create project'}
           </button>
         </form>
+        )}
       </section>
     </main>
   )

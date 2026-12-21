@@ -1,6 +1,7 @@
 import axios from 'axios'
-import { useCallback, useEffect, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useLocation, useParams } from 'react-router-dom'
 
 import {
   addOrganizationMember,
@@ -13,9 +14,11 @@ import {
   revokeOrganizationInvitation,
 } from '../../services/organizations'
 import { useAuthStore } from '../../stores/authStore'
+import { Dropdown } from '../../components/ui/Dropdown'
+import { LoadingSkeleton } from '../../components/ui/LoadingSkeleton'
 import type {
-  OrganizationMember,
   OrganizationInvitation,
+  OrganizationMember,
   OrganizationRole,
 } from '../../types/organization'
 
@@ -53,98 +56,42 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function OrganizationMembersPage() {
-  const navigate = useNavigate()
   const location = useLocation()
   const { organizationId } = useParams()
   const currentUser = useAuthStore((state) => state.user)
-  const [members, setMembers] = useState<OrganizationMember[]>([])
-  const [invitations, setInvitations] = useState<
-    OrganizationInvitation[]
-  >([])
+  const queryClient = useQueryClient()
+  const membersQuery = useQuery({
+    queryKey: ['organization-members', organizationId],
+    queryFn: () => listOrganizationMembers(organizationId!),
+    enabled: Boolean(organizationId),
+    staleTime: 60_000,
+  })
+  const invitationsQuery = useQuery({
+    queryKey: ['organization-invitations', organizationId],
+    queryFn: () => listOrganizationInvitations(organizationId!),
+    enabled: Boolean(organizationId),
+    staleTime: 30_000,
+    retry: false,
+  })
+  const members = membersQuery.data ?? []
+  const invitations = invitationsQuery.data ?? []
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<OrganizationRole>('member')
   const [invitationEmail, setInvitationEmail] = useState('')
   const [invitationRole, setInvitationRole] =
     useState<OrganizationRole>('member')
-  const [loading, setLoading] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const organizationName = (
     location.state as { organizationName?: string } | null
   )?.organizationName
 
-  const loadMembers = useCallback(async () => {
-    if (!organizationId) {
-      return
-    }
-    try {
-      const result = await listOrganizationMembers(organizationId)
-      setMembers(result)
-      setError('')
-    } catch (loadError) {
-      setError(getErrorMessage(loadError))
-    } finally {
-      setLoading(false)
-    }
-  }, [organizationId])
-
-  const loadInvitations = useCallback(async () => {
-    if (!organizationId) {
-      return
-    }
-    try {
-      const result = await listOrganizationInvitations(organizationId)
-      setInvitations(result)
-    } catch (loadError) {
-      if (!axios.isAxiosError(loadError) ||
-        loadError.response?.status !== 403) {
-        setError(getErrorMessage(loadError))
-      }
-    }
-  }, [organizationId])
-
-  useEffect(() => {
-    let active = true
-    if (!organizationId) {
-      return
-    }
-
-    listOrganizationMembers(organizationId)
-      .then((result) => {
-        if (active) {
-          setMembers(result)
-          setError('')
-          setLoading(false)
-        }
-      })
-      .catch((loadError) => {
-        if (active) {
-          setError(getErrorMessage(loadError))
-          setLoading(false)
-        }
-      })
-
-    listOrganizationInvitations(organizationId)
-      .then((result) => {
-        if (active) {
-          setInvitations(result)
-        }
-      })
-      .catch((loadError) => {
-        if (
-          active &&
-          (!axios.isAxiosError(loadError) ||
-            loadError.response?.status !== 403)
-        ) {
-          setError(getErrorMessage(loadError))
-        }
-      })
-
-    return () => {
-      active = false
-    }
-  }, [organizationId, loadInvitations])
+  const loadMembers = () => queryClient.invalidateQueries({
+    queryKey: ['organization-members', organizationId],
+  })
+  const loadInvitations = () => queryClient.invalidateQueries({
+    queryKey: ['organization-invitations', organizationId],
+  })
 
   const currentMembership = members.find(
     (member) => member.user === currentUser?.id,
@@ -154,25 +101,105 @@ export function OrganizationMembersPage() {
     currentMembership?.role === 'admin'
   const isOwner = currentMembership?.role === 'owner'
 
+  const addMemberMutation = useMutation({
+    mutationFn: () => addOrganizationMember(organizationId!, email, role),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async () => {
+      setEmail('')
+      setSuccess('Organization member added.')
+      await loadMembers()
+    },
+    onError: (submitError) => setError(getErrorMessage(submitError)),
+  })
+
+  const inviteMutation = useMutation({
+    mutationFn: () =>
+      createOrganizationInvitation(organizationId!, invitationEmail, invitationRole),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async () => {
+      setInvitationEmail('')
+      setSuccess('Invitation sent.')
+      await loadInvitations()
+    },
+    onError: (submitError) => setError(getErrorMessage(submitError)),
+  })
+
+  const revokeMutation = useMutation({
+    mutationFn: (invitation: OrganizationInvitation) =>
+      revokeOrganizationInvitation(organizationId!, invitation.id),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async (_data, invitation) => {
+      setSuccess(`Invitation for ${invitation.email} revoked.`)
+      await loadInvitations()
+    },
+    onError: (submitError) => setError(getErrorMessage(submitError)),
+  })
+
+  const roleChangeMutation = useMutation({
+    mutationFn: ({ member, nextRole }: { member: OrganizationMember; nextRole: OrganizationRole }) =>
+      updateOrganizationMemberRole(organizationId!, member.user, nextRole),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async (_data, { member }) => {
+      setSuccess(`${member.username}'s role updated.`)
+      await loadMembers()
+    },
+    onError: (submitError) => setError(getErrorMessage(submitError)),
+  })
+
+  const removeMemberMutation = useMutation({
+    mutationFn: (member: OrganizationMember) =>
+      removeOrganizationMember(organizationId!, member.user),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async (_data, member) => {
+      setSuccess(`${member.username} removed.`)
+      await loadMembers()
+    },
+    onError: (submitError) => setError(getErrorMessage(submitError)),
+  })
+
+  const transferOwnershipMutation = useMutation({
+    mutationFn: (member: OrganizationMember) =>
+      transferOrganizationOwnership(organizationId!, member.user),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async (_data, member) => {
+      setSuccess(`Ownership transferred to ${member.username}.`)
+      await loadMembers()
+    },
+    onError: (submitError) => setError(getErrorMessage(submitError)),
+  })
+
+  const submitting =
+    addMemberMutation.isPending ||
+    inviteMutation.isPending ||
+    revokeMutation.isPending ||
+    roleChangeMutation.isPending ||
+    removeMemberMutation.isPending ||
+    transferOwnershipMutation.isPending
+
   async function onAdd(event: React.FormEvent) {
     event.preventDefault()
     if (!organizationId || !email) {
       return
     }
-
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await addOrganizationMember(organizationId, email, role)
-      setEmail('')
-      setSuccess('Organization member added.')
-      await loadMembers()
-    } catch (submitError) {
-      setError(getErrorMessage(submitError))
-    } finally {
-      setSubmitting(false)
-    }
+    await addMemberMutation.mutateAsync().catch(() => undefined)
   }
 
   async function onInvite(event: React.FormEvent) {
@@ -180,23 +207,7 @@ export function OrganizationMembersPage() {
     if (!organizationId || !invitationEmail) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await createOrganizationInvitation(
-        organizationId,
-        invitationEmail,
-        invitationRole,
-      )
-      setInvitationEmail('')
-      setSuccess('Invitation sent.')
-      await loadInvitations()
-    } catch (submitError) {
-      setError(getErrorMessage(submitError))
-    } finally {
-      setSubmitting(false)
-    }
+    await inviteMutation.mutateAsync().catch(() => undefined)
   }
 
   async function onRevoke(invitation: OrganizationInvitation) {
@@ -206,21 +217,7 @@ export function OrganizationMembersPage() {
     ) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await revokeOrganizationInvitation(
-        organizationId,
-        invitation.id,
-      )
-      setSuccess(`Invitation for ${invitation.email} revoked.`)
-      await loadInvitations()
-    } catch (submitError) {
-      setError(getErrorMessage(submitError))
-    } finally {
-      setSubmitting(false)
-    }
+    await revokeMutation.mutateAsync(invitation).catch(() => undefined)
   }
 
   async function onRoleChange(
@@ -230,22 +227,7 @@ export function OrganizationMembersPage() {
     if (!organizationId) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await updateOrganizationMemberRole(
-        organizationId,
-        member.user,
-        nextRole,
-      )
-      setSuccess(`${member.username}'s role updated.`)
-      await loadMembers()
-    } catch (submitError) {
-      setError(getErrorMessage(submitError))
-    } finally {
-      setSubmitting(false)
-    }
+    await roleChangeMutation.mutateAsync({ member, nextRole }).catch(() => undefined)
   }
 
   async function onRemove(member: OrganizationMember) {
@@ -255,18 +237,7 @@ export function OrganizationMembersPage() {
     ) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await removeOrganizationMember(organizationId, member.user)
-      setSuccess(`${member.username} removed.`)
-      await loadMembers()
-    } catch (submitError) {
-      setError(getErrorMessage(submitError))
-    } finally {
-      setSubmitting(false)
-    }
+    await removeMemberMutation.mutateAsync(member).catch(() => undefined)
   }
 
   async function onTransfer(member: OrganizationMember) {
@@ -278,21 +249,7 @@ export function OrganizationMembersPage() {
     ) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await transferOrganizationOwnership(
-        organizationId,
-        member.user,
-      )
-      setSuccess(`Ownership transferred to ${member.username}.`)
-      await loadMembers()
-    } catch (submitError) {
-      setError(getErrorMessage(submitError))
-    } finally {
-      setSubmitting(false)
-    }
+    await transferOwnershipMutation.mutateAsync(member).catch(() => undefined)
   }
 
   return (
@@ -300,7 +257,7 @@ export function OrganizationMembersPage() {
       <section className="auth-card glass-panel settings-card">
         <div className="auth-brand">
           <span className="auth-brand-mark">P</span>
-          <span>ProjectFlow</span>
+          <span>Projectbook</span>
         </div>
         <p className="auth-kicker">Organization</p>
         <h1>{organizationName ?? 'Members'}</h1>
@@ -326,20 +283,13 @@ export function OrganizationMembersPage() {
               onChange={(event) => setEmail(event.target.value)}
             />
             <label className="label" htmlFor="member-role">Role</label>
-            <select
+            <Dropdown
               id="member-role"
-              className="input"
               value={role}
-              onChange={(event) =>
-                setRole(event.target.value as OrganizationRole)
-              }
-            >
-              {assignableRoles.map((option) => (
-                <option key={option} value={option}>
-                  {roleLabels[option]}
-                </option>
-              ))}
-            </select>
+              ariaLabel="Member role"
+              options={assignableRoles.map((option) => ({ value: option, label: roleLabels[option] }))}
+              onChange={(value) => setRole(value as OrganizationRole)}
+            />
             <button
               className="btn btn-primary auth-submit"
               type="submit"
@@ -369,22 +319,13 @@ export function OrganizationMembersPage() {
               <label className="label" htmlFor="invitation-role">
                 Role
               </label>
-              <select
+              <Dropdown
                 id="invitation-role"
-                className="input"
                 value={invitationRole}
-                onChange={(event) =>
-                  setInvitationRole(
-                    event.target.value as OrganizationRole,
-                  )
-                }
-              >
-                {assignableRoles.map((option) => (
-                  <option key={option} value={option}>
-                    {roleLabels[option]}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Invitation role"
+                options={assignableRoles.map((option) => ({ value: option, label: roleLabels[option] }))}
+                onChange={(value) => setInvitationRole(value as OrganizationRole)}
+              />
               <button
                 className="btn btn-primary auth-submit"
                 type="submit"
@@ -395,6 +336,9 @@ export function OrganizationMembersPage() {
             </form>
 
             <h2>Pending invitations</h2>
+            {invitationsQuery.isPending ? (
+              <LoadingSkeleton variant="list" count={2} label="Loading pending invitations" />
+            ) : (
             <div className="member-list">
               {invitations
                 .filter((invitation) => invitation.status === 'pending')
@@ -418,11 +362,13 @@ export function OrganizationMembersPage() {
                   </article>
                 ))}
             </div>
+            )}
           </>
         )}
 
-        {loading ? (
-          <p className="auth-subtitle">Loading members...</p>
+        {membersQuery.error && <p className="auth-error" role="alert">{getErrorMessage(membersQuery.error)}</p>}
+        {membersQuery.isPending ? (
+          <LoadingSkeleton variant="list" count={5} label="Loading organization members" />
         ) : (
           <div className="member-list">
             {members.map((member) => (
@@ -433,23 +379,13 @@ export function OrganizationMembersPage() {
                 </div>
                 {canManage && member.role !== 'owner' ? (
                   <div className="member-actions">
-                    <select
-                      className="input"
+                    <Dropdown
                       value={member.role}
+                      ariaLabel={`Role for ${member.username}`}
+                      options={assignableRoles.map((option) => ({ value: option, label: roleLabels[option] }))}
                       disabled={submitting}
-                      onChange={(event) =>
-                        void onRoleChange(
-                          member,
-                          event.target.value as OrganizationRole,
-                        )
-                      }
-                    >
-                      {assignableRoles.map((option) => (
-                        <option key={option} value={option}>
-                          {roleLabels[option]}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(value) => void onRoleChange(member, value as OrganizationRole)}
+                    />
                     <button
                       className="btn btn-danger"
                       type="button"
@@ -480,13 +416,9 @@ export function OrganizationMembersPage() {
         )}
 
         <p className="auth-switch">
-          <button
-            type="button"
-            className="auth-link"
-            onClick={() => navigate('/')}
-          >
+          <Link className="auth-link" to="/">
             Back to workspace
-          </button>
+          </Link>
         </p>
       </section>
     </main>

@@ -76,6 +76,14 @@ class Project(UUIDTimeStampedModel):
                 fields=('organization', 'deadline'),
                 name='project_org_deadline_idx',
             ),
+            models.Index(
+                fields=('organization', 'deleted_at', '-created_at'),
+                name='project_org_live_created_idx',
+            ),
+            models.Index(
+                fields=('project_manager', 'organization', 'deleted_at'),
+                name='project_manager_org_live_idx',
+            ),
         ]
         ordering = ('-created_at',)
 

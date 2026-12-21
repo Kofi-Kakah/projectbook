@@ -1,11 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import axios from 'axios'
-import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { z } from 'zod'
 
-import { ensureCsrfToken, login, register } from '../../services/auth'
+import { login, register } from '../../services/auth'
 import { useAuthStore } from '../../stores/authStore'
 
 const loginSchema = z.object({
@@ -48,21 +48,28 @@ function getErrorMessage(error: unknown): string {
     return 'An unexpected error occurred.'
   }
 
-  const details = error.response?.data?.error?.details
-  if (typeof details === 'string') {
-    return details
+  if (!error.response) {
+    return 'Could not reach the server. Check that the backend is running and the API URL is correct.'
   }
+
+  const data = error.response.data as {
+    error?: { message?: string; details?: unknown }
+    detail?: string
+    message?: string
+  } | undefined
+  const details = data?.error?.details
   if (details && typeof details === 'object') {
-    const firstValue = Object.values(details)[0]
-    if (Array.isArray(firstValue)) {
-      return String(firstValue[0])
-    }
-    if (typeof firstValue === 'string') {
-      return firstValue
+    for (const [field, value] of Object.entries(details)) {
+      if (typeof value === 'string') return value
+      if (Array.isArray(value) && value.length > 0) {
+        const detail = value.map(String).join(' ')
+        return field === 'non_field_errors' ? detail : `${field}: ${detail}`
+      }
     }
   }
 
-  return error.response?.data?.error?.message ?? 'Unable to authenticate.'
+  return data?.error?.message ?? data?.detail ?? data?.message ??
+    `Request failed (${error.response.status}). Please try again.`
 }
 
 function LoginForm({ submitting, serverError, onSubmit }: AuthFormProps) {
@@ -108,13 +115,9 @@ function LoginForm({ submitting, serverError, onSubmit }: AuthFormProps) {
         <p className="form-error">{errors.password.message}</p>
       )}
 
-      <button
-        type="button"
-        className="auth-link auth-inline-link"
-        onClick={() => window.location.assign('/forgot-password')}
-      >
+      <Link className="auth-link auth-inline-link" to="/forgot-password">
         Forgot your password?
-      </button>
+      </Link>
 
       {serverError && (
         <p className="auth-error" role="alert">
@@ -226,28 +229,28 @@ function RegisterForm({ submitting, serverError, onSubmit }: AuthFormProps) {
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const setSession = useAuthStore((state) => state.setSession)
-  const [serverError, setServerError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
   const isRegister = mode === 'register'
+  const authMutation = useMutation({
+    mutationFn: (values: LoginValues | RegisterValues) =>
+      isRegister
+        ? register(values as RegisterValues)
+        : login(values as LoginValues),
+    onSuccess: (session) => {
+      queryClient.clear()
+      setSession(session.access, session.user)
+      queryClient.setQueryData(['current-user'], session.user)
+      navigate('/', { replace: true })
+    },
+  })
+  const serverError = authMutation.error
+    ? getErrorMessage(authMutation.error)
+    : ''
 
   async function onSubmit(values: LoginValues | RegisterValues) {
-    setServerError('')
-    setSubmitting(true)
-
-    try {
-      await ensureCsrfToken()
-      const session = isRegister
-        ? await register(values as RegisterValues)
-        : await login(values as LoginValues)
-
-      setSession(session.access, session.user)
-      navigate('/', { replace: true })
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
-    }
+    authMutation.reset()
+    await authMutation.mutateAsync(values).catch(() => undefined)
   }
 
   return (
@@ -255,7 +258,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       <section className="auth-card glass-panel" aria-labelledby="auth-title">
         <div className="auth-brand">
           <span className="auth-brand-mark">P</span>
-          <span>ProjectFlow</span>
+          <span>Projectbook</span>
         </div>
 
         <h1 id="auth-title">
@@ -269,29 +272,26 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
         {isRegister ? (
           <RegisterForm
-            submitting={submitting}
+            submitting={authMutation.isPending}
             serverError={serverError}
             onSubmit={onSubmit}
           />
         ) : (
           <LoginForm
-            submitting={submitting}
+            submitting={authMutation.isPending}
             serverError={serverError}
             onSubmit={onSubmit}
           />
         )}
 
         <p className="auth-switch">
-          {isRegister ? 'Already have an account?' : 'New to ProjectFlow?'}{' '}
-          <button
-            type="button"
+          {isRegister ? 'Already have an account?' : 'New to Projectbook?'}{' '}
+          <Link
             className="auth-link"
-            onClick={() =>
-              navigate(isRegister ? '/login' : '/register')
-            }
+            to={isRegister ? '/login' : '/register'}
           >
             {isRegister ? 'Sign in' : 'Create an account'}
-          </button>
+          </Link>
         </p>
       </section>
     </main>

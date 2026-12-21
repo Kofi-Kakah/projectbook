@@ -18,8 +18,12 @@ if not env('DATABASE_URL'):
         }
     }
 
-# Email - use console backend for development
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+# Deliver verification and password reset messages through SMTP when the
+# developer has configured it. Keep the console backend as a local fallback.
+if all((EMAIL_HOST, EMAIL_HOST_USER, EMAIL_HOST_PASSWORD, DEFAULT_FROM_EMAIL)):
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
 # CORS - allow only configured origins in development
 CORS_ALLOW_ALL_ORIGINS = False

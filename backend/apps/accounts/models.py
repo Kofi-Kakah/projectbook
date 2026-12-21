@@ -1,6 +1,6 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models
-from django.db.models.signals import post_delete
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 
 from apps.core.models import UUIDTimeStampedModel
@@ -27,3 +27,10 @@ class User(AbstractUser, UUIDTimeStampedModel):
 def delete_profile_picture(sender, instance, **kwargs):
     if instance.profile_picture:
         instance.profile_picture.delete(save=False)
+
+
+@receiver([post_save, post_delete], sender=User)
+def clear_cached_jwt_user(sender, instance, **kwargs):
+    from .authentication import invalidate_user_cache
+
+    invalidate_user_cache(instance.pk)

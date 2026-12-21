@@ -1,9 +1,9 @@
 import axios from 'axios'
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 
 import { getOrganizationAdminOverview } from '../../services/organizations'
-import type { OrganizationAdminOverview } from '../../types/organization'
+import { LoadingSkeleton } from '../../components/ui/LoadingSkeleton'
 
 function messageFor(error: unknown) {
   if (axios.isAxiosError(error)) {
@@ -15,17 +15,15 @@ function messageFor(error: unknown) {
 
 export function OrganizationAdminPage() {
   const { organizationId } = useParams()
-  const [overview, setOverview] = useState<OrganizationAdminOverview | null>(null)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    let active = true
-    if (!organizationId) return
-    getOrganizationAdminOverview(organizationId)
-      .then((result) => { if (active) setOverview(result) })
-      .catch((reason: unknown) => { if (active) setError(messageFor(reason)) })
-    return () => { active = false }
-  }, [organizationId])
+  const overviewQuery = useQuery({
+    queryKey: ['organization-admin-overview', organizationId],
+    queryFn: () => getOrganizationAdminOverview(organizationId!),
+    enabled: Boolean(organizationId),
+    staleTime: 45_000,
+    retry: false,
+  })
+  const overview = overviewQuery.data
+  const error = overviewQuery.error ? messageFor(overviewQuery.error) : ''
 
   const countCards = overview ? [
     ['Members', overview.members.total],
@@ -39,12 +37,14 @@ export function OrganizationAdminPage() {
   return (
     <main className="auth-shell settings-shell">
       <section className="auth-card glass-panel admin-card">
-        <div className="auth-brand"><span className="auth-brand-mark">P</span><span>ProjectFlow</span></div>
+        <div className="auth-brand"><span className="auth-brand-mark">P</span><span>Projectbook</span></div>
         <p className="auth-kicker">Workspace administration</p>
         <h1>Administration</h1>
         <p className="auth-subtitle">Organization activity and resource summary.</p>
         {error && <p className="auth-error" role="alert">{error}</p>}
-        {!overview && !error && <p role="status">Loading administration summary…</p>}
+        {overviewQuery.isPending && (
+          <LoadingSkeleton variant="stats" count={6} label="Loading administration summary" />
+        )}
         {overview && <>
           <div className="admin-stat-grid">
             {countCards.map(([label, value]) => <article className="glass-panel admin-stat" key={label}>

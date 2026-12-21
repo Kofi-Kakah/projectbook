@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -11,8 +11,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.views import enforce_csrf
-from apps.organizations.models import Organization
-from apps.organizations.permissions import require_member
+from apps.organizations.models import OrganizationMember
+from apps.organizations.permissions import get_org_and_membership, require_member
 
 from .models import Project, ProjectActivity, ProjectMember
 from .permissions import (
@@ -37,6 +37,7 @@ class ProjectListCreateView(ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        user = self.request.user
         queryset = Project.objects.filter(
             deleted_at__isnull=True,
         ).select_related(
@@ -44,27 +45,39 @@ class ProjectListCreateView(ListCreateAPIView):
             'project_manager',
             'created_by',
         )
+        organization_membership = OrganizationMember.objects.filter(
+            organization_id=OuterRef('organization_id'),
+            user_id=user.pk,
+        )
+        project_membership = ProjectMember.objects.filter(
+            project_id=OuterRef('pk'),
+            user_id=user.pk,
+        )
+        queryset = queryset.alias(
+            _is_project_member=Exists(project_membership),
+            _is_org_manager=Exists(organization_membership.filter(
+                role__in={
+                    OrganizationMember.Role.OWNER,
+                    OrganizationMember.Role.ADMIN,
+                    OrganizationMember.Role.PROJECT_MANAGER,
+                },
+            )),
+            _is_org_member=Exists(organization_membership),
+        )
         organization_id = self.request.query_params.get('organization_id')
         if organization_id:
-            organization = get_object_or_404(Organization, pk=organization_id)
-            require_member(organization, self.request.user)
+            organization, _ = get_org_and_membership(
+                organization_id,
+                self.request.user,
+            )
             queryset = queryset.filter(organization=organization)
         else:
-            queryset = queryset.filter(
-                organization__members__user=self.request.user,
-            ).distinct()
+            queryset = queryset.filter(_is_org_member=True)
         return queryset.filter(
-            Q(project_manager=self.request.user)
-            | Q(members__user=self.request.user)
-            | Q(
-                organization__members__user=self.request.user,
-                organization__members__role__in={
-                    'owner',
-                    'admin',
-                    'project_manager',
-                },
-            )
-        ).distinct()
+            Q(project_manager_id=user.pk)
+            | Q(_is_project_member=True)
+            | Q(_is_org_manager=True)
+        )
 
     @enforce_csrf
     def post(self, request, *args, **kwargs):
@@ -191,13 +204,18 @@ class ProjectMemberListCreateView(ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_project(self):
+        cached = getattr(self, '_project_ctx', None)
+        if cached is not None:
+            return cached
         project = get_project_or_404(self.kwargs['project_id'])
         organization_membership = require_member(
             project.organization,
             self.request.user,
         )
         require_project_access(project, organization_membership)
-        return project, organization_membership
+        ctx = (project, organization_membership)
+        self._project_ctx = ctx
+        return ctx
 
     def get_serializer_class(self):
         if self.request.method == 'POST':

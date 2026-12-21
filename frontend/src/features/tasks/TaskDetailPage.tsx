@@ -1,6 +1,7 @@
 import axios from 'axios'
-import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import {
   addTaskAssignee,
@@ -18,15 +19,14 @@ import {
   updateTask,
 } from '../../services/tasks'
 import { listProjectMembers } from '../../services/projects'
-import type { ProjectMember } from '../../types/project'
+import { Dropdown } from '../../components/ui/Dropdown'
 import type {
-  Task,
-  TaskActivity,
   TaskAssignee,
   TaskDependency,
   TaskPriority,
   TaskStatus,
 } from '../../types/project'
+import { LoadingSkeleton } from '../../components/ui/LoadingSkeleton'
 
 function getErrorMessage(error: unknown): string {
   if (!axios.isAxiosError(error)) {
@@ -48,156 +48,189 @@ function getErrorMessage(error: unknown): string {
 
 export function TaskDetailPage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { organizationId, projectId, taskId } = useParams()
-  const [task, setTask] = useState<Task | null>(null)
-  const [activities, setActivities] = useState<TaskActivity[]>([])
-  const [assignees, setAssignees] = useState<TaskAssignee[]>([])
-  const [projectMembers, setProjectMembers] = useState<
-    ProjectMember[]
-  >([])
-  const [dependencies, setDependencies] = useState<
-    TaskDependency[]
-  >([])
-  const [subtasks, setSubtasks] = useState<Task[]>([])
-  const [availableTasks, setAvailableTasks] = useState<Task[]>([])
+  const detailQuery = useQuery({
+    queryKey: ['task-detail-bundle', organizationId, projectId, taskId],
+    queryFn: async () => {
+      const [taskResult, activitiesResult, assigneesResult, projectMembersResult, dependenciesResult, subtasksResult, availableTasksResult] = await Promise.all([
+        getTask(taskId!),
+        listTaskActivities(taskId!),
+        listTaskAssignees(taskId!),
+        listProjectMembers(projectId!),
+        listTaskDependencies(taskId!),
+        listTaskSubtasks(taskId!),
+        listTasks(projectId!),
+      ])
+      return { taskResult, activitiesResult, assigneesResult, projectMembersResult, dependenciesResult, subtasksResult, availableTasksResult }
+    },
+    enabled: Boolean(taskId && projectId && organizationId),
+    staleTime: 30_000,
+  })
+  const task = detailQuery.data?.taskResult ?? null
+  const activities = detailQuery.data?.activitiesResult ?? []
+  const assignees = detailQuery.data?.assigneesResult ?? []
+  const projectMembers = detailQuery.data?.projectMembersResult ?? []
+  const dependencies = detailQuery.data?.dependenciesResult ?? []
+  const subtasks = detailQuery.data?.subtasksResult ?? []
+  const availableTasks = detailQuery.data?.availableTasksResult ?? []
   const [dependencyId, setDependencyId] = useState('')
   const [subtaskTitle, setSubtaskTitle] = useState('')
   const [selectedAssignee, setSelectedAssignee] = useState('')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
-  const [submitting, setSubmitting] = useState(false)
 
-  useEffect(() => {
-    let active = true
-    if (!taskId || !projectId) {
-      return
-    }
-    Promise.all([
-      getTask(taskId),
-      listTaskActivities(taskId),
-      listTaskAssignees(taskId),
-      listProjectMembers(projectId),
-      listTaskDependencies(taskId),
-      listTaskSubtasks(taskId),
-      listTasks(projectId),
-    ])
-      .then(([
-        taskResult,
-        activitiesResult,
-        assigneesResult,
-        projectMembersResult,
-        dependenciesResult,
-        subtasksResult,
-        availableTasksResult,
-      ]) => {
-        if (active) {
-          setTask(taskResult)
-          setActivities(activitiesResult)
-          setAssignees(assigneesResult)
-          setProjectMembers(projectMembersResult)
-          setDependencies(dependenciesResult)
-          setSubtasks(subtasksResult)
-          setAvailableTasks(availableTasksResult)
-        }
-      })
-      .catch((loadError) => {
-        if (active) {
-          setError(getErrorMessage(loadError))
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [projectId, taskId])
+  const invalidateBundle = () =>
+    queryClient.invalidateQueries({ queryKey: ['task-detail-bundle', organizationId, projectId, taskId] })
+
+  const addDependencyMutation = useMutation({
+    mutationFn: () => addTaskDependency(taskId!, dependencyId),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async () => {
+      setDependencyId('')
+      setSuccess('Task dependency added.')
+      await invalidateBundle()
+    },
+    onError: (dependencyError) => setError(getErrorMessage(dependencyError)),
+  })
+
+  const removeDependencyMutation = useMutation({
+    mutationFn: (dependency: TaskDependency) =>
+      removeTaskDependency(taskId!, dependency.depends_on),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async () => {
+      setSuccess('Task dependency removed.')
+      await invalidateBundle()
+    },
+    onError: (dependencyError) => setError(getErrorMessage(dependencyError)),
+  })
+
+  const createSubtaskMutation = useMutation({
+    mutationFn: () =>
+      createTaskSubtask(taskId!, {
+        title: subtaskTitle,
+        description: '',
+        priority: 'medium',
+      }),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async () => {
+      setSubtaskTitle('')
+      setSuccess('Subtask created.')
+      await Promise.all([
+        invalidateBundle(),
+        queryClient.invalidateQueries({ queryKey: ['tasks', projectId] }),
+      ])
+    },
+    onError: (subtaskError) => setError(getErrorMessage(subtaskError)),
+  })
+
+  const addAssigneeMutation = useMutation({
+    mutationFn: () => addTaskAssignee(taskId!, selectedAssignee),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async () => {
+      setSelectedAssignee('')
+      setSuccess('Task assignee added.')
+      await Promise.all([
+        invalidateBundle(),
+        queryClient.invalidateQueries({ queryKey: ['tasks', projectId] }),
+      ])
+    },
+    onError: (assignError) => setError(getErrorMessage(assignError)),
+  })
+
+  const removeAssigneeMutation = useMutation({
+    mutationFn: (assignee: TaskAssignee) =>
+      removeTaskAssignee(taskId!, assignee.user),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async (_data, assignee) => {
+      setSuccess(`${assignee.username} removed from task.`)
+      await Promise.all([
+        invalidateBundle(),
+        queryClient.invalidateQueries({ queryKey: ['tasks', projectId] }),
+      ])
+    },
+    onError: (removeError) => setError(getErrorMessage(removeError)),
+  })
+
+  const updateTaskMutation = useMutation({
+    mutationFn: (changes: { status?: TaskStatus; priority?: TaskPriority }) =>
+      updateTask(taskId!, changes),
+    onMutate: () => {
+      setError('')
+      setSuccess('')
+    },
+    onSuccess: async () => {
+      setSuccess('Task updated.')
+      await Promise.all([
+        invalidateBundle(),
+        queryClient.invalidateQueries({ queryKey: ['tasks', projectId] }),
+      ])
+    },
+    onError: (updateError) => setError(getErrorMessage(updateError)),
+  })
+
+  const deleteTaskMutation = useMutation({
+    mutationFn: () => deleteTask(taskId!),
+    onMutate: () => setError(''),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['tasks', projectId] })
+      navigate(
+        `/organizations/${organizationId}/projects/${projectId}/tasks`,
+      )
+    },
+    onError: (deleteError) => setError(getErrorMessage(deleteError)),
+  })
+
+  const submitting =
+    addDependencyMutation.isPending ||
+    removeDependencyMutation.isPending ||
+    createSubtaskMutation.isPending ||
+    addAssigneeMutation.isPending ||
+    removeAssigneeMutation.isPending ||
+    updateTaskMutation.isPending ||
+    deleteTaskMutation.isPending
 
   async function onAddDependency() {
     if (!taskId || !dependencyId) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await addTaskDependency(taskId, dependencyId)
-      setDependencyId('')
-      setSuccess('Task dependency added.')
-      setDependencies(await listTaskDependencies(taskId))
-      setActivities(await listTaskActivities(taskId))
-    } catch (dependencyError) {
-      setError(getErrorMessage(dependencyError))
-    } finally {
-      setSubmitting(false)
-    }
+    await addDependencyMutation.mutateAsync().catch(() => undefined)
   }
 
   async function onRemoveDependency(dependency: TaskDependency) {
     if (!taskId) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await removeTaskDependency(taskId, dependency.depends_on)
-      setSuccess('Task dependency removed.')
-      setDependencies(await listTaskDependencies(taskId))
-      setActivities(await listTaskActivities(taskId))
-    } catch (dependencyError) {
-      setError(getErrorMessage(dependencyError))
-    } finally {
-      setSubmitting(false)
-    }
+    await removeDependencyMutation.mutateAsync(dependency).catch(() => undefined)
   }
 
   async function onCreateSubtask() {
     if (!taskId || !subtaskTitle.trim()) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await createTaskSubtask(taskId, {
-        title: subtaskTitle,
-        description: '',
-        priority: 'medium',
-      })
-      setSubtaskTitle('')
-      setSuccess('Subtask created.')
-      setSubtasks(await listTaskSubtasks(taskId))
-      setActivities(await listTaskActivities(taskId))
-    } catch (subtaskError) {
-      setError(getErrorMessage(subtaskError))
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  async function reloadAssignees() {
-    if (!taskId) {
-      return
-    }
-    setAssignees(await listTaskAssignees(taskId))
+    await createSubtaskMutation.mutateAsync().catch(() => undefined)
   }
 
   async function onAddAssignee() {
     if (!taskId || !selectedAssignee) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await addTaskAssignee(taskId, selectedAssignee)
-      setSelectedAssignee('')
-      setSuccess('Task assignee added.')
-      await reloadAssignees()
-      setActivities(await listTaskActivities(taskId))
-    } catch (assignError) {
-      setError(getErrorMessage(assignError))
-    } finally {
-      setSubmitting(false)
-    }
+    await addAssigneeMutation.mutateAsync().catch(() => undefined)
   }
 
   async function onRemoveAssignee(assignee: TaskAssignee) {
@@ -207,19 +240,7 @@ export function TaskDetailPage() {
     ) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      await removeTaskAssignee(taskId, assignee.user)
-      setSuccess(`${assignee.username} removed from task.`)
-      await reloadAssignees()
-      setActivities(await listTaskActivities(taskId))
-    } catch (removeError) {
-      setError(getErrorMessage(removeError))
-    } finally {
-      setSubmitting(false)
-    }
+    await removeAssigneeMutation.mutateAsync(assignee).catch(() => undefined)
   }
 
   async function saveChanges(changes: {
@@ -229,44 +250,31 @@ export function TaskDetailPage() {
     if (!taskId) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    setSuccess('')
-    try {
-      setTask(await updateTask(taskId, changes))
-      setActivities(await listTaskActivities(taskId))
-      setSuccess('Task updated.')
-    } catch (updateError) {
-      setError(getErrorMessage(updateError))
-    } finally {
-      setSubmitting(false)
-    }
+    await updateTaskMutation.mutateAsync(changes).catch(() => undefined)
   }
 
   async function onDelete() {
     if (!taskId || !window.confirm('Delete this task?')) {
       return
     }
-    setSubmitting(true)
-    setError('')
-    try {
-      await deleteTask(taskId)
-      navigate(
-        `/organizations/${organizationId}/projects/${projectId}/tasks`,
-      )
-    } catch (deleteError) {
-      setError(getErrorMessage(deleteError))
-    } finally {
-      setSubmitting(false)
-    }
+    await deleteTaskMutation.mutateAsync().catch(() => undefined)
   }
 
   if (!task) {
+    if (detailQuery.isPending) {
+      return (
+        <main className="auth-shell settings-shell">
+          <section className="auth-card glass-panel settings-card">
+            <LoadingSkeleton variant="form" count={7} label="Loading task details" />
+          </section>
+        </main>
+      )
+    }
     return (
       <main className="auth-shell">
         <section className="auth-card glass-panel">
           <p className="auth-subtitle">
-            {error || 'Loading task...'}
+            {error || (detailQuery.error ? getErrorMessage(detailQuery.error) : 'Task not found.')}
           </p>
         </section>
       </main>
@@ -286,40 +294,42 @@ export function TaskDetailPage() {
         )}
 
         <label className="label" htmlFor="task-status">Status</label>
-        <select
+        <Dropdown
           id="task-status"
-          className="input"
           value={task.status}
+          ariaLabel="Task status"
+          options={[
+            { value: 'todo', label: 'To Do' },
+            { value: 'in_progress', label: 'In Progress' },
+            { value: 'in_review', label: 'In Review' },
+            { value: 'completed', label: 'Completed' },
+          ]}
           disabled={submitting}
-          onChange={(event) =>
+          onChange={(value) =>
             void saveChanges({
-              status: event.target.value as TaskStatus,
+              status: value as TaskStatus,
             })
           }
-        >
-          <option value="todo">To Do</option>
-          <option value="in_progress">In Progress</option>
-          <option value="in_review">In Review</option>
-          <option value="completed">Completed</option>
-        </select>
+        />
 
         <label className="label" htmlFor="task-priority">Priority</label>
-        <select
+        <Dropdown
           id="task-priority"
-          className="input"
           value={task.priority}
+          ariaLabel="Task priority"
+          options={[
+            { value: 'low', label: 'Low' },
+            { value: 'medium', label: 'Medium' },
+            { value: 'high', label: 'High' },
+            { value: 'urgent', label: 'Urgent' },
+          ]}
           disabled={submitting}
-          onChange={(event) =>
+          onChange={(value) =>
             void saveChanges({
-              priority: event.target.value as TaskPriority,
+              priority: value as TaskPriority,
             })
           }
-        >
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-          <option value="urgent">Urgent</option>
-        </select>
+        />
 
         <p className="auth-subtitle">
           Labels: {task.labels.join(', ') || 'None'}
@@ -329,27 +339,19 @@ export function TaskDetailPage() {
         <label className="label" htmlFor="task-assignee">
           Project member
         </label>
-        <select
+        <Dropdown
           id="task-assignee"
-          className="input"
           value={selectedAssignee}
+          ariaLabel="Choose project member to assign"
+          options={[
+            { value: '', label: 'Choose a project member' },
+            ...projectMembers
+              .filter((member) => !assignees.some((assignee) => assignee.user === member.user))
+              .map((member) => ({ value: member.user, label: `${member.username} (${member.role})` })),
+          ]}
           disabled={submitting}
-          onChange={(event) => setSelectedAssignee(event.target.value)}
-        >
-          <option value="">Choose a project member</option>
-          {projectMembers
-            .filter(
-              (member) =>
-                !assignees.some(
-                  (assignee) => assignee.user === member.user,
-                ),
-            )
-            .map((member) => (
-              <option key={member.id} value={member.user}>
-                {member.username} ({member.role})
-              </option>
-            ))}
-        </select>
+          onChange={setSelectedAssignee}
+        />
         <button
           className="btn btn-primary auth-submit"
           type="button"
@@ -382,29 +384,19 @@ export function TaskDetailPage() {
         <label className="label" htmlFor="task-dependency">
           Depends on task
         </label>
-        <select
+        <Dropdown
           id="task-dependency"
-          className="input"
           value={dependencyId}
+          ariaLabel="Choose task dependency"
+          options={[
+            { value: '', label: 'Choose a task' },
+            ...availableTasks
+              .filter((candidate) => candidate.id !== task.id && !dependencies.some((dependency) => dependency.depends_on === candidate.id))
+              .map((candidate) => ({ value: candidate.id, label: `${candidate.key} - ${candidate.title}` })),
+          ]}
           disabled={submitting}
-          onChange={(event) => setDependencyId(event.target.value)}
-        >
-          <option value="">Choose a task</option>
-          {availableTasks
-            .filter(
-              (availableTask) =>
-                availableTask.id !== task.id &&
-                !dependencies.some(
-                  (dependency) =>
-                    dependency.depends_on === availableTask.id,
-                ),
-            )
-            .map((availableTask) => (
-              <option key={availableTask.id} value={availableTask.id}>
-                {availableTask.key} - {availableTask.title}
-              </option>
-            ))}
-        </select>
+          onChange={setDependencyId}
+        />
         <button
           className="btn btn-primary auth-submit"
           type="button"
@@ -467,17 +459,12 @@ export function TaskDetailPage() {
                 <strong>{subtask.title}</strong>
                 <span>{subtask.key}</span>
               </div>
-              <button
+              <Link
                 className="btn btn-secondary"
-                type="button"
-                onClick={() =>
-                  navigate(
-                    `/organizations/${organizationId}/projects/${projectId}/tasks/${subtask.id}`,
-                  )
-                }
+                to={`/organizations/${organizationId}/projects/${projectId}/tasks/${subtask.id}`}
               >
                 Open
-              </button>
+              </Link>
             </article>
           ))}
         </div>
@@ -506,17 +493,12 @@ export function TaskDetailPage() {
         </div>
 
         <p className="auth-switch">
-          <button
-            type="button"
+          <Link
             className="auth-link"
-            onClick={() =>
-              navigate(
-                `/organizations/${organizationId}/projects/${projectId}/tasks`,
-              )
-            }
+            to={`/organizations/${organizationId}/projects/${projectId}/tasks`}
           >
             Back to tasks
-          </button>
+          </Link>
         </p>
       </section>
     </main>

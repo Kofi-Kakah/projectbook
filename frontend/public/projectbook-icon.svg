@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Projectbook logo">
+  <rect width="512" height="512" rx="112" fill="#0F3D3A" />
+  <path d="M96 176 Q176 140 256 184 L256 380 Q176 336 96 372 Z" fill="#F5DABF" />
+  <path d="M416 176 Q336 140 256 184 L256 380 Q336 336 416 372 Z" fill="#F5DABF" opacity="0.88" />
+  <line x1="256" y1="184" x2="256" y2="380" stroke="#0F3D3A" stroke-width="6" opacity="0.35" />
+  <path d="M138 272 L172 306 L226 238" fill="none" stroke="#6C151E" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M322 150 H366 V282 L344 262 L322 282 Z" fill="#6C151E" />
+  <rect x="286" y="318" width="112" height="14" rx="7" fill="#0F3D3A" opacity="0.35" />
+  <rect x="286" y="348" width="76" height="14" rx="7" fill="#0F3D3A" opacity="0.35" />
+</svg>

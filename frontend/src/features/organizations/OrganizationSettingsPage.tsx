@@ -1,8 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import axios from 'axios'
 import { useEffect, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { z } from 'zod'
 
 import {
@@ -10,6 +11,7 @@ import {
   updateOrganization,
   uploadOrganizationLogo,
 } from '../../services/organizations'
+import { LoadingSkeleton } from '../../components/ui/LoadingSkeleton'
 
 const settingsSchema = z.object({
   name: z
@@ -50,12 +52,18 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function OrganizationSettingsPage() {
-  const navigate = useNavigate()
   const { organizationId } = useParams()
   const [serverError, setServerError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
-  const [submitting, setSubmitting] = useState(false)
   const [logoUrl, setLogoUrl] = useState<string | null>(null)
+  const queryClient = useQueryClient()
+  const organizationQuery = useQuery({
+    queryKey: ['organization', organizationId],
+    queryFn: () => getOrganization(organizationId!),
+    enabled: Boolean(organizationId),
+    staleTime: 45_000,
+    retry: false,
+  })
 
   const {
     register,
@@ -73,47 +81,25 @@ export function OrganizationSettingsPage() {
   })
 
   useEffect(() => {
-    let active = true
-    if (!organizationId) {
-      return
-    }
-
-    getOrganization(organizationId)
-      .then((organization) => {
-        if (!active) {
-          return
-        }
-        reset({
-          name: organization.name,
-          description: organization.description,
-          website: organization.website,
-          timezone: organization.timezone,
-        })
-        setLogoUrl(organization.logo_url)
+    if (organizationQuery.data) {
+      reset({
+        name: organizationQuery.data.name,
+        description: organizationQuery.data.description,
+        website: organizationQuery.data.website,
+        timezone: organizationQuery.data.timezone,
       })
-      .catch((error) => {
-        if (active) {
-          setServerError(getErrorMessage(error))
-        }
-      })
-
-    return () => {
-      active = false
     }
-  }, [organizationId, reset])
+  }, [organizationQuery.data, reset])
 
-  async function onSubmit(values: SettingsValues) {
-    if (!organizationId) {
-      return
-    }
-    setServerError('')
-    setSuccessMessage('')
-    setSubmitting(true)
-    try {
-      const organization = await updateOrganization(
-        organizationId,
-        values,
-      )
+  const updateMutation = useMutation({
+    mutationFn: (values: SettingsValues) => updateOrganization(organizationId!, values),
+    onMutate: () => {
+      setServerError('')
+      setSuccessMessage('')
+    },
+    onSuccess: (organization) => {
+      queryClient.setQueryData(['organization', organizationId], organization)
+      void queryClient.invalidateQueries({ queryKey: ['organizations'] })
       reset({
         name: organization.name,
         description: organization.description,
@@ -122,11 +108,32 @@ export function OrganizationSettingsPage() {
       })
       setLogoUrl(organization.logo_url)
       setSuccessMessage('Organization settings updated.')
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
+    },
+    onError: (error) => setServerError(getErrorMessage(error)),
+  })
+
+  const logoMutation = useMutation({
+    mutationFn: (file: File) => uploadOrganizationLogo(organizationId!, file),
+    onMutate: () => {
+      setServerError('')
+      setSuccessMessage('')
+    },
+    onSuccess: (organization) => {
+      queryClient.setQueryData(['organization', organizationId], organization)
+      void queryClient.invalidateQueries({ queryKey: ['organizations'] })
+      setLogoUrl(organization.logo_url)
+      setSuccessMessage('Organization logo updated.')
+    },
+    onError: (error) => setServerError(getErrorMessage(error)),
+  })
+
+  const submitting = updateMutation.isPending || logoMutation.isPending
+
+  async function onSubmit(values: SettingsValues) {
+    if (!organizationId) {
+      return
     }
+    await updateMutation.mutateAsync(values).catch(() => undefined)
   }
 
   async function onLogo(file: File) {
@@ -141,22 +148,23 @@ export function OrganizationSettingsPage() {
       setServerError('Use a JPEG, PNG, or WEBP image.')
       return
     }
+    await logoMutation.mutateAsync(file).catch(() => undefined)
+  }
 
-    setServerError('')
-    setSuccessMessage('')
-    setSubmitting(true)
-    try {
-      const organization = await uploadOrganizationLogo(
-        organizationId,
-        file,
-      )
-      setLogoUrl(organization.logo_url)
-      setSuccessMessage('Organization logo updated.')
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
-    }
+  if (organizationQuery.isPending) {
+    return (
+      <main className="auth-shell settings-shell">
+        <section className="auth-card glass-panel settings-card">
+          <div className="auth-brand">
+            <span className="auth-brand-mark">P</span>
+            <span>Projectbook</span>
+          </div>
+          <p className="auth-kicker">Workspace</p>
+          <h1>Organization settings</h1>
+          <LoadingSkeleton variant="form" count={5} label="Loading organization settings" />
+        </section>
+      </main>
+    )
   }
 
   return (
@@ -164,7 +172,7 @@ export function OrganizationSettingsPage() {
       <section className="auth-card glass-panel settings-card">
         <div className="auth-brand">
           <span className="auth-brand-mark">P</span>
-          <span>ProjectFlow</span>
+          <span>Projectbook</span>
         </div>
         <p className="auth-kicker">Workspace</p>
         <h1>Organization settings</h1>
@@ -172,16 +180,18 @@ export function OrganizationSettingsPage() {
           Update your organization details and branding.
         </p>
 
-        {logoUrl && (
+        {(logoUrl ?? organizationQuery.data?.logo_url) && (
           <img
             className="profile-picture"
-            src={logoUrl}
+            src={logoUrl ?? organizationQuery.data?.logo_url ?? undefined}
             alt="Organization logo"
           />
         )}
 
-        {serverError && (
-          <p className="auth-error" role="alert">{serverError}</p>
+        {(serverError || organizationQuery.error) && (
+          <p className="auth-error" role="alert">
+            {serverError || getErrorMessage(organizationQuery.error)}
+          </p>
         )}
         {successMessage && (
           <p className="auth-success" role="status">
@@ -271,23 +281,13 @@ export function OrganizationSettingsPage() {
         </form>
 
         <p className="auth-switch">
-          <button
-            type="button"
-            className="auth-link"
-            onClick={() =>
-              navigate(`/organizations/${organizationId}/projects`)
-            }
-          >
+          <Link className="auth-link" to={`/organizations/${organizationId}/projects`}>
             View projects
-          </button>
+          </Link>
           {' '}
-          <button
-            type="button"
-            className="auth-link"
-            onClick={() => navigate('/')}
-          >
+          <Link className="auth-link" to="/">
             Back to workspace
-          </button>
+          </Link>
         </p>
       </section>
     </main>

@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.db import models
-from django.db.models.signals import post_delete
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 
 from apps.core.models import UUIDTimeStampedModel
@@ -71,3 +71,20 @@ class OrganizationMember(UUIDTimeStampedModel):
 
     def __str__(self):
         return f'{self.user.email} - {self.organization.name}'
+
+
+@receiver([post_save, post_delete], sender=OrganizationMember)
+def clear_cached_org_membership(sender, instance, **kwargs):
+    from .permissions import invalidate_membership_cache
+
+    invalidate_membership_cache(instance.organization_id, instance.user_id)
+
+
+@receiver([post_save, post_delete], sender=Organization)
+def clear_cached_org_memberships(sender, instance, **kwargs):
+    from .permissions import invalidate_membership_cache
+
+    for user_id in OrganizationMember.objects.filter(
+        organization_id=instance.pk,
+    ).values_list('user_id', flat=True):
+        invalidate_membership_cache(instance.pk, user_id)

@@ -34,6 +34,9 @@ class ResourceCommentListCreateView(ListCreateAPIView):
     resource_kind = None
 
     def get_resource(self):
+        cached = getattr(self, '_resource_ctx', None)
+        if cached is not None:
+            return cached
         if self.resource_kind == 'task':
             task = get_task_or_404(self.kwargs['task_id'])
             membership = require_member(
@@ -41,11 +44,14 @@ class ResourceCommentListCreateView(ListCreateAPIView):
                 self.request.user,
             )
             require_task_access(task, membership)
-            return task.project, task, membership
-        project = get_project_or_404(self.kwargs['project_id'])
-        membership = require_member(project.organization, self.request.user)
-        require_project_access(project, membership)
-        return project, None, membership
+            ctx = (task.project, task, membership)
+        else:
+            project = get_project_or_404(self.kwargs['project_id'])
+            membership = require_member(project.organization, self.request.user)
+            require_project_access(project, membership)
+            ctx = (project, None, membership)
+        self._resource_ctx = ctx
+        return ctx
 
     def get_serializer_context(self):
         context = super().get_serializer_context()

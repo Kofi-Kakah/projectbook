@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 from apps.accounts.views import enforce_csrf
 from apps.notifications.services import notify_task_status_changed
 from apps.organizations.permissions import require_member
-from apps.projects.models import Project
+from apps.projects.permissions import get_project_or_404
 
 from .models import Task, TaskActivity, TaskAssignee, TaskDependency
 from .permissions import (
@@ -42,10 +42,15 @@ class TaskListCreateView(ListCreateAPIView):
             'project',
             'project__organization',
             'created_by',
-        ).prefetch_related('assignees__user')
+        ).prefetch_related(
+            Prefetch(
+                'assignees',
+                queryset=TaskAssignee.objects.select_related('user'),
+            ),
+        )
         project_id = self.request.query_params.get('project_id')
         if project_id:
-            project = get_object_or_404(Project, pk=project_id)
+            project = get_project_or_404(project_id)
             membership = require_member(
                 project.organization,
                 self.request.user,
@@ -239,7 +244,12 @@ class TaskMoveView(APIView):
                 )
                 notify_task_status_changed(task, request.user, old_status)
 
-        task = Task.objects.prefetch_related('assignees__user').get(pk=task.pk)
+        task = Task.objects.prefetch_related(
+            Prefetch(
+                'assignees',
+                queryset=TaskAssignee.objects.select_related('user'),
+            ),
+        ).get(pk=task.pk)
         return Response(TaskSerializer(task, context={'request': request}).data)
 
 
@@ -263,13 +273,18 @@ class TaskAssigneeListCreateView(ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_task(self):
+        cached = getattr(self, '_task_ctx', None)
+        if cached is not None:
+            return cached
         task = get_task_or_404(self.kwargs['task_id'])
         membership = require_member(
             task.project.organization,
             self.request.user,
         )
         require_task_access(task, membership)
-        return task, membership
+        ctx = (task, membership)
+        self._task_ctx = ctx
+        return ctx
 
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -334,13 +349,18 @@ class TaskDependencyListCreateView(ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_task(self):
+        cached = getattr(self, '_task_ctx', None)
+        if cached is not None:
+            return cached
         task = get_task_or_404(self.kwargs['task_id'])
         membership = require_member(
             task.project.organization,
             self.request.user,
         )
         require_task_access(task, membership)
-        return task, membership
+        ctx = (task, membership)
+        self._task_ctx = ctx
+        return ctx
 
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -411,13 +431,18 @@ class TaskSubtaskListCreateView(ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_parent(self):
+        cached = getattr(self, '_parent_ctx', None)
+        if cached is not None:
+            return cached
         task = get_task_or_404(self.kwargs['task_id'])
         membership = require_member(
             task.project.organization,
             self.request.user,
         )
         require_task_access(task, membership)
-        return task, membership
+        ctx = (task, membership)
+        self._parent_ctx = ctx
+        return ctx
 
     def get_serializer_class(self):
         if self.request.method == 'POST':

@@ -94,6 +94,24 @@ class AuthenticationAPITests(APITestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn('/verify-email?token=', mail.outbox[0].body)
 
+    def test_register_is_not_blocked_by_a_stale_bearer_token(self):
+        response = self.client.post(
+            '/api/v1/auth/register/',
+            {
+                'email': 'stale-token@example.com',
+                'username': 'stale-token-user',
+                'password': 'Strong-test-password-123',
+                'password_confirm': 'Strong-test-password-123',
+            },
+            format='json',
+            HTTP_AUTHORIZATION='Bearer invalid-stale-token',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(
+            User.objects.filter(email='stale-token@example.com').exists()
+        )
+
     def test_register_rejects_duplicate_email(self):
         User.objects.create_user(
             email='member@example.com',

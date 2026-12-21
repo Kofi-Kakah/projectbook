@@ -1,11 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import axios from 'axios'
-import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Controller, useForm } from 'react-hook-form'
 import { useNavigate, useParams } from 'react-router-dom'
 import { z } from 'zod'
 
 import { createTask } from '../../services/tasks'
+import { Dropdown } from '../../components/ui/Dropdown'
 
 const taskSchema = z
   .object({
@@ -53,11 +54,35 @@ function getErrorMessage(error: unknown): string {
 
 export function TaskCreatePage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { organizationId, projectId } = useParams()
-  const [serverError, setServerError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+  const createMutation = useMutation({
+    mutationFn: (values: TaskValues) =>
+      createTask({
+        project_id: projectId!,
+        title: values.title,
+        description: values.description,
+        status: values.status,
+        priority: values.priority,
+        start_date: values.start_date || null,
+        due_date: values.due_date || null,
+        labels: values.labels
+          .split(',')
+          .map((label) => label.trim())
+          .filter(Boolean),
+      }),
+    onSuccess: (task) => {
+      void queryClient.invalidateQueries({ queryKey: ['tasks', projectId] })
+      navigate(
+        `/organizations/${organizationId}/projects/${projectId}/tasks/${task.id}`,
+      )
+    },
+  })
+  const serverError = createMutation.error ? getErrorMessage(createMutation.error) : ''
+  const submitting = createMutation.isPending
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors },
   } = useForm<TaskValues>({
@@ -77,30 +102,8 @@ export function TaskCreatePage() {
     if (!projectId) {
       return
     }
-    setServerError('')
-    setSubmitting(true)
-    try {
-      const task = await createTask({
-        project_id: projectId,
-        title: values.title,
-        description: values.description,
-        status: values.status,
-        priority: values.priority,
-        start_date: values.start_date || null,
-        due_date: values.due_date || null,
-        labels: values.labels
-          .split(',')
-          .map((label) => label.trim())
-          .filter(Boolean),
-      })
-      navigate(
-        `/organizations/${organizationId}/projects/${projectId}/tasks/${task.id}`,
-      )
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
-    }
+    createMutation.reset()
+    await createMutation.mutateAsync(values).catch(() => undefined)
   }
 
   return (
@@ -138,30 +141,34 @@ export function TaskCreatePage() {
           />
 
           <label className="label" htmlFor="task-status">Status</label>
-          <select
+          <Controller control={control} name="status" render={({ field }) => <Dropdown
             id="task-status"
-            className="input"
-            {...register('status')}
-          >
-            <option value="todo">To Do</option>
-            <option value="in_progress">In Progress</option>
-            <option value="in_review">In Review</option>
-            <option value="completed">Completed</option>
-          </select>
+            ariaLabel="Task status"
+            value={field.value}
+            options={[
+              { value: 'todo', label: 'To Do' },
+              { value: 'in_progress', label: 'In Progress' },
+              { value: 'in_review', label: 'In Review' },
+              { value: 'completed', label: 'Completed' },
+            ]}
+            onChange={field.onChange}
+          />} />
 
           <label className="label" htmlFor="task-priority">
             Priority
           </label>
-          <select
+          <Controller control={control} name="priority" render={({ field }) => <Dropdown
             id="task-priority"
-            className="input"
-            {...register('priority')}
-          >
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="urgent">Urgent</option>
-          </select>
+            ariaLabel="Task priority"
+            value={field.value}
+            options={[
+              { value: 'low', label: 'Low' },
+              { value: 'medium', label: 'Medium' },
+              { value: 'high', label: 'High' },
+              { value: 'urgent', label: 'Urgent' },
+            ]}
+            onChange={field.onChange}
+          />} />
 
           <label className="label" htmlFor="task-start">Start date</label>
           <input

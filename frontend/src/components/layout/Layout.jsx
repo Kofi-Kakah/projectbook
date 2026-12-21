@@ -68,7 +68,7 @@ function Layout() {
             <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
               <Building2 className="w-5 h-5 text-white" />
             </div>
-            <span>ProjectFlow</span>
+            <span>Projectbook</span>
           </NavLink>
           <button
             className="lg:hidden p-2 rounded-lg text-text-muted hover:text-text hover:bg-surface transition-colors"

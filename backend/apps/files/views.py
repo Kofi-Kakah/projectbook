@@ -257,6 +257,9 @@ class ResourceAttachmentListCreateView(ListAPIView):
     resource_kind = None
 
     def get_resource_context(self):
+        cached = getattr(self, '_resource_ctx', None)
+        if cached is not None:
+            return cached
         if self.resource_kind == 'project':
             resource = get_project_or_404(self.kwargs['project_id'])
             organization = resource.organization
@@ -269,7 +272,9 @@ class ResourceAttachmentListCreateView(ListAPIView):
             require_project_access(resource, membership)
         else:
             require_task_access(resource, membership)
-        return resource, organization, membership
+        ctx = (resource, organization, membership)
+        self._resource_ctx = ctx
+        return ctx
 
     def get_attachment_model(self):
         if self.resource_kind == 'project':
@@ -421,9 +426,14 @@ class CommentAttachmentListCreateView(ListAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_comment(self):
+        cached = getattr(self, '_comment_ctx', None)
+        if cached is not None:
+            return cached
         comment = get_comment_or_404(self.kwargs['comment_id'])
         membership = require_comment_access(comment, self.request.user)
-        return comment, membership
+        ctx = (comment, membership)
+        self._comment_ctx = ctx
+        return ctx
 
     def get_serializer_class(self):
         if self.request.method == 'POST':

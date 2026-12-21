@@ -9,15 +9,27 @@ import type {
   ProjectUpdatePayload,
 } from '../types/project'
 
+// The sidebar and projects page request the same organization list on mount.
+// Share pending requests, including React StrictMode's development remount.
+const projectListRequests = new Map<string, Promise<Project[]>>()
+
 export async function listProjects(
   organizationId: string,
 ): Promise<Project[]> {
-  const response = await apiClient.get<{
-    results: Project[]
-  }>('/projects/', {
+  const pending = projectListRequests.get(organizationId)
+  if (pending) return pending
+
+  const request = apiClient.get<{ results: Project[] }>('/projects/', {
     params: { organization_id: organizationId },
-  })
-  return response.data.results
+  }).then((response) => response.data.results)
+  projectListRequests.set(organizationId, request)
+  try {
+    return await request
+  } finally {
+    if (projectListRequests.get(organizationId) === request) {
+      projectListRequests.delete(organizationId)
+    }
+  }
 }
 
 export async function createProject(

@@ -2,10 +2,12 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.generics import ListAPIView
-from rest_framework.permissions import IsAuthenticated
-
-from apps.organizations.models import Organization, OrganizationMember
-from apps.organizations.permissions import require_management, require_member
+from config.pagination import SingleQueryPageNumberPagination
+from apps.organizations.models import OrganizationMember
+from apps.organizations.permissions import (
+    get_org_and_membership,
+    require_management,
+)
 from apps.projects.models import Project
 from apps.projects.permissions import require_project_access
 from apps.tasks.models import Task
@@ -22,16 +24,24 @@ class ActivityFeedQuerySerializer(serializers.Serializer):
     target_type = serializers.CharField(required=False, max_length=40)
 
 
+from rest_framework.permissions import IsAuthenticated
+
+
+class OrganizationAuditLogPagination(SingleQueryPageNumberPagination):
+    page_size = 20
+    page_size_query_param = 'page_size'
+    max_page_size = 50
+
+
 class OrganizationActivityFeedView(ListAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = ActivitySerializer
 
     def get_queryset(self):
-        organization = get_object_or_404(
-            Organization,
-            pk=self.kwargs['organization_id'],
+        organization, membership = get_org_and_membership(
+            self.kwargs['organization_id'],
+            self.request.user,
         )
-        membership = require_member(organization, self.request.user)
         filters = ActivityFeedQuerySerializer(data=self.request.query_params)
         filters.is_valid(raise_exception=True)
         values = filters.validated_data
@@ -90,12 +100,13 @@ class OrganizationActivityFeedView(ListAPIView):
 class OrganizationAuditLogView(ListAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = ActivitySerializer
+    pagination_class = OrganizationAuditLogPagination
 
     def get_queryset(self):
-        organization = get_object_or_404(
-            Organization, pk=self.kwargs['organization_id'],
+        organization, membership = get_org_and_membership(
+            self.kwargs['organization_id'],
+            self.request.user,
         )
-        membership = require_member(organization, self.request.user)
         require_management(membership)
         filters = ActivityFeedQuerySerializer(data=self.request.query_params)
         filters.is_valid(raise_exception=True)

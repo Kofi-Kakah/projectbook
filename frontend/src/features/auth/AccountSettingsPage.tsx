@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import axios from 'axios'
 import { useEffect, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { useNavigate } from 'react-router-dom'
 import { z } from 'zod'
@@ -13,6 +14,7 @@ import {
   uploadProfilePicture,
 } from '../../services/auth'
 import { useAuthStore } from '../../stores/authStore'
+import { LoadingSkeleton } from '../../components/ui/LoadingSkeleton'
 
 const profileSchema = z.object({
   username: z
@@ -63,12 +65,17 @@ function getErrorMessage(error: unknown): string {
 
 export function AccountSettingsPage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const storeUser = useAuthStore((state) => state.user)
   const setUser = useAuthStore((state) => state.setUser)
   const clearSession = useAuthStore((state) => state.clearSession)
+  const userQuery = useQuery({
+    queryKey: ['current-user'],
+    queryFn: getCurrentUser,
+    staleTime: 60_000,
+  })
   const [serverError, setServerError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
-  const [submitting, setSubmitting] = useState(false)
   const [deletePassword, setDeletePassword] = useState('')
 
   const profileForm = useForm<ProfileValues>({
@@ -89,72 +96,86 @@ export function AccountSettingsPage() {
   })
 
   useEffect(() => {
-    let active = true
-    getCurrentUser()
-      .then((user) => {
-        if (!active) {
-          return
-        }
-        setUser(user)
-        profileForm.reset({
-          username: user.username,
-          first_name: user.first_name,
-          last_name: user.last_name,
-        })
-      })
-      .catch((error) => {
-        if (active) {
-          setServerError(getErrorMessage(error))
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [profileForm, setUser])
+    const user = userQuery.data
+    if (!user) return
+    setUser(user)
+    profileForm.reset({
+      username: user.username,
+      first_name: user.first_name,
+      last_name: user.last_name,
+    })
+  }, [profileForm.reset, setUser, userQuery.data])
+
+  const profileMutation = useMutation({
+    mutationFn: updateProfile,
+    onMutate: () => {
+      setServerError('')
+      setSuccessMessage('')
+    },
+    onSuccess: (user) => {
+      setUser(user)
+      queryClient.setQueryData(['current-user'], user)
+      setSuccessMessage('Profile updated.')
+    },
+    onError: (error) => setServerError(getErrorMessage(error)),
+  })
+
+  const passwordMutation = useMutation({
+    mutationFn: changePassword,
+    onMutate: () => {
+      setServerError('')
+      setSuccessMessage('')
+    },
+    onSuccess: (response) => {
+      passwordForm.reset()
+      setSuccessMessage(response.message)
+    },
+    onError: (error) => setServerError(getErrorMessage(error)),
+  })
+
+  const pictureMutation = useMutation({
+    mutationFn: uploadProfilePicture,
+    onMutate: () => {
+      setServerError('')
+      setSuccessMessage('')
+    },
+    onSuccess: (user) => {
+      setUser(user)
+      queryClient.setQueryData(['current-user'], user)
+      setSuccessMessage('Profile picture updated.')
+    },
+    onError: (error) => setServerError(getErrorMessage(error)),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: deleteAccount,
+    onMutate: () => {
+      setServerError('')
+    },
+    onSuccess: () => {
+      clearSession()
+      queryClient.clear()
+      navigate('/login', { replace: true })
+    },
+    onError: (error) => setServerError(getErrorMessage(error)),
+  })
+
+  const submitting =
+    profileMutation.isPending ||
+    passwordMutation.isPending ||
+    pictureMutation.isPending ||
+    deleteMutation.isPending
 
   async function onProfile(values: ProfileValues) {
-    setServerError('')
-    setSuccessMessage('')
-    setSubmitting(true)
-    try {
-      const user = await updateProfile(values)
-      setUser(user)
-      setSuccessMessage('Profile updated.')
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
-    }
+    await profileMutation.mutateAsync(values).catch(() => undefined)
   }
 
   async function onPassword(values: PasswordValues) {
-    setServerError('')
-    setSuccessMessage('')
-    setSubmitting(true)
-    try {
-      const response = await changePassword(values)
-      passwordForm.reset()
-      setSuccessMessage(response.message)
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
-    }
+    await passwordMutation.mutateAsync(values).catch(() => undefined)
   }
 
   async function onPicture(file: File) {
-    setServerError('')
-    setSuccessMessage('')
-    setSubmitting(true)
-    try {
-      const user = await uploadProfilePicture(file)
-      setUser(user)
-      setSuccessMessage('Profile picture updated.')
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
-    }
+    await pictureMutation.mutateAsync(file).catch(() => undefined)
   }
 
   async function onDelete() {
@@ -162,17 +183,22 @@ export function AccountSettingsPage() {
       setServerError('Enter your password to delete your account.')
       return
     }
-    setServerError('')
-    setSubmitting(true)
-    try {
-      await deleteAccount(deletePassword)
-      clearSession()
-      navigate('/login', { replace: true })
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
-    }
+    await deleteMutation.mutateAsync(deletePassword).catch(() => undefined)
+  }
+
+  if (userQuery.isPending) {
+    return (
+      <main className="auth-shell settings-shell">
+        <section className="auth-card glass-panel settings-card">
+          <div className="auth-brand">
+            <span className="auth-brand-mark">P</span>
+            <span>Projectbook account</span>
+          </div>
+          <h1>Account settings</h1>
+          <LoadingSkeleton variant="form" count={5} label="Loading account settings" />
+        </section>
+      </main>
+    )
   }
 
   return (
@@ -180,8 +206,10 @@ export function AccountSettingsPage() {
       <section className="auth-card glass-panel settings-card">
         <div className="auth-brand">
           <span className="auth-brand-mark">P</span>
-          <span>ProjectFlow account</span>
+          <span>Projectbook account</span>
         </div>
+
+        {userQuery.error && <p className="auth-error" role="alert">{getErrorMessage(userQuery.error)}</p>}
 
         {storeUser?.profile_picture_url && (
           <img

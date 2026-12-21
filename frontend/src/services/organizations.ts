@@ -22,11 +22,23 @@ export async function getOrganizationAdminOverview(
 
 export async function listOrganizationAuditLogs(
   organizationId: string,
-): Promise<OrganizationAuditEntry[]> {
-  const response = await apiClient.get<{ results: OrganizationAuditEntry[] }>(
+  page = 1,
+): Promise<{
+  count: number
+  next: string | null
+  previous: string | null
+  results: OrganizationAuditEntry[]
+}> {
+  const response = await apiClient.get<{
+    count: number
+    next: string | null
+    previous: string | null
+    results: OrganizationAuditEntry[]
+  }>(
     `/organizations/${organizationId}/audit-logs/`,
+    { params: { page, page_size: 20 } },
   )
-  return response.data.results
+  return response.data
 }
 
 export async function createOrganization(

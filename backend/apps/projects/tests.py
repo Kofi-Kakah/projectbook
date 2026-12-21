@@ -1,7 +1,10 @@
 from datetime import date, timedelta
+from time import perf_counter
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -277,6 +280,35 @@ class ProjectManagementAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['count'], 1)
         self.assertEqual(response.data['results'][0]['name'], 'Visible Project')
+
+    def test_project_list_query_count_stays_constant_with_many_projects(self):
+        Project.objects.bulk_create([
+            Project(
+                organization=self.organization,
+                name=f'Load test project {index}',
+                key=f'LOADTEST{index}',
+                created_by=self.owner,
+                progress_percentage=index % 101,
+            )
+            for index in range(30)
+        ])
+
+        started = perf_counter()
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(
+                '/api/v1/projects/',
+                {'organization_id': str(self.organization.id)},
+            )
+        elapsed_ms = (perf_counter() - started) * 1000
+        print(
+            'Project list profile: '
+            f'{len(queries)} SQL queries, {elapsed_ms:.1f} ms for 30 projects'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['count'], 30)
+        self.assertLessEqual(len(queries), 5, queries.captured_queries)
+        self.assertLess(elapsed_ms, 300, f'List took {elapsed_ms:.1f} ms')
 
     def test_project_activity_list(self):
         project = Project.objects.create(

@@ -10,9 +10,8 @@ from rest_framework.views import APIView
 from apps.notifications.services import create_notification
 from apps.activity.services import record_activity
 from apps.organizations.permissions import (
-    get_organization_or_404,
+    get_org_and_membership,
     require_management,
-    require_member,
 )
 
 from .models import OrganizationInvitation
@@ -28,13 +27,18 @@ User = get_user_model()
 
 class OrganizationInvitationListCreateView(ListAPIView):
     permission_classes = [IsAuthenticated]
+    serializer_class = OrganizationInvitationSerializer
 
     def get_organization(self):
-        organization = get_organization_or_404(
-            self.kwargs['organization_id']
+        cached = getattr(self, '_organization', None)
+        if cached is not None:
+            return cached
+        organization, actor = get_org_and_membership(
+            self.kwargs['organization_id'],
+            self.request.user,
         )
-        actor = require_member(organization, self.request.user)
         require_management(actor)
+        self._organization = organization
         return organization
 
     def get_queryset(self):
@@ -88,8 +92,10 @@ class OrganizationInvitationRevokeView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, organization_id, invitation_id):
-        organization = get_organization_or_404(organization_id)
-        actor = require_member(organization, request.user)
+        organization, actor = get_org_and_membership(
+            organization_id,
+            request.user,
+        )
         require_management(actor)
         invitation = get_object_or_404(
             OrganizationInvitation,

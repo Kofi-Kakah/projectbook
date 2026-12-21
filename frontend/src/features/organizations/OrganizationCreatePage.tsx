@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import axios from 'axios'
-import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { z } from 'zod'
 
 import { createOrganization } from '../../services/organizations'
@@ -41,8 +41,21 @@ function getErrorMessage(error: unknown): string {
 
 export function OrganizationCreatePage() {
   const navigate = useNavigate()
-  const [serverError, setServerError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+  const queryClient = useQueryClient()
+  const createMutation = useMutation({
+    mutationFn: createOrganization,
+    onSuccess: (organization) => {
+      void queryClient.invalidateQueries({ queryKey: ['organizations'] })
+      navigate(`/organizations/${organization.id}/members`, {
+        state: {
+          organizationName: organization.name,
+        },
+      })
+    },
+  })
+  const serverError = createMutation.error
+    ? getErrorMessage(createMutation.error)
+    : ''
   const {
     register,
     handleSubmit,
@@ -56,20 +69,8 @@ export function OrganizationCreatePage() {
   })
 
   async function onSubmit(values: OrganizationValues) {
-    setServerError('')
-    setSubmitting(true)
-    try {
-      const organization = await createOrganization(values)
-      navigate(`/organizations/${organization.id}/members`, {
-        state: {
-          organizationName: organization.name,
-        },
-      })
-    } catch (error) {
-      setServerError(getErrorMessage(error))
-    } finally {
-      setSubmitting(false)
-    }
+    createMutation.reset()
+    await createMutation.mutateAsync(values).catch(() => undefined)
   }
 
   return (
@@ -77,7 +78,7 @@ export function OrganizationCreatePage() {
       <section className="auth-card glass-panel">
         <div className="auth-brand">
           <span className="auth-brand-mark">P</span>
-          <span>ProjectFlow</span>
+          <span>Projectbook</span>
         </div>
         <p className="auth-kicker">New workspace</p>
         <h1>Create an organization</h1>
@@ -123,20 +124,16 @@ export function OrganizationCreatePage() {
           <button
             className="btn btn-primary auth-submit"
             type="submit"
-            disabled={submitting}
+            disabled={createMutation.isPending}
           >
-            {submitting ? 'Creating...' : 'Create organization'}
+            {createMutation.isPending ? 'Creating...' : 'Create organization'}
           </button>
         </form>
 
         <p className="auth-switch">
-          <button
-            type="button"
-            className="auth-link"
-            onClick={() => navigate('/')}
-          >
+          <Link className="auth-link" to="/">
             Cancel
-          </button>
+          </Link>
         </p>
       </section>
     </main>
