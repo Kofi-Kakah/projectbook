@@ -9,6 +9,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from apps.notifications.models import Notification
 from apps.organizations.models import Organization, OrganizationMember
 
 from .models import OrganizationInvitation
@@ -71,6 +72,11 @@ class OrganizationInvitationAPITests(APITestCase):
         self.assertEqual(response.data['status'], 'pending')
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn('/invitations/accept?token=', mail.outbox[0].body)
+        self.assertTrue(Notification.objects.filter(
+            organization=self.organization,
+            recipient=self.invited,
+            event_type='organization_invitation',
+        ).exists())
 
     def test_existing_member_cannot_be_invited(self):
         OrganizationMember.objects.create(
@@ -180,10 +186,8 @@ class OrganizationInvitationAPITests(APITestCase):
         )
 
         response = self.client.post(
-            (
-                f'/api/v1/organizations/{self.organization.id}/'
-                f'invitations/{invitation.id}/revoke/'
-            )
+            f'/api/v1/organizations/{self.organization.id}/'
+            f'invitations/{invitation.id}/revoke/'
         )
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -203,10 +207,8 @@ class OrganizationInvitationAPITests(APITestCase):
         self.client.force_authenticate(user=outsider)
 
         response = self.client.get(
-            (
-                f'/api/v1/organizations/{self.organization.id}/'
-                'invitations/'
-            )
+            f'/api/v1/organizations/{self.organization.id}/'
+            'invitations/'
         )
 
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)

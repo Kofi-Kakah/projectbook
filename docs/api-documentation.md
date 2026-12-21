@@ -755,6 +755,21 @@ comments. Every read and write requires access to the project. Mentioned
 users must be members with access to that project. Mention delivery
 notifications are handled by the notifications feature.
 
+## Real-time notifications
+
+Connect to `ws://localhost:8000/ws/notifications/` during local development
+and use `wss://<api-host>/ws/notifications/` over HTTPS in production. Send
+the short-lived access token as a WebSocket subprotocol named `jwt.<token>`;
+the token is not placed in the URL or echoed back by the server. Invalid or
+expired tokens are rejected.
+
+On connect, the server sends `notifications.unread` with up to 50 unread
+notifications for the authenticated user. New notifications are sent as
+`notification.created` after their database transaction commits. Current
+events include task assignments and status changes, new comments and mentions,
+and invitations for existing accounts. Redis backs the Channels layer. WebSocket origins are
+restricted to configured allowed hosts.
+
 Comment attachments use `GET` and `POST /api/v1/comments/{comment_id}/attachments/`
 and `DELETE /api/v1/comments/{comment_id}/attachments/{attachment_id}/`.
 The request body contains `file_id`. Only the comment author or a project

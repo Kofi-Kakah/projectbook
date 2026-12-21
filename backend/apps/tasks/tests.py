@@ -5,6 +5,7 @@ from django.core.cache import cache
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from apps.notifications.models import Notification
 from apps.organizations.models import Organization, OrganizationMember
 from apps.projects.models import Project, ProjectMember
 
@@ -131,6 +132,11 @@ class TaskManagementAPITests(APITestCase):
             key='WEB-1',
             created_by=self.owner,
         )
+        TaskAssignee.objects.create(
+            task=task,
+            user=self.member,
+            assigned_by=self.owner,
+        )
 
         response = self.client.patch(
             f'/api/v1/tasks/{task.id}/',
@@ -149,6 +155,11 @@ class TaskManagementAPITests(APITestCase):
         self.assertTrue(TaskActivity.objects.filter(
             task=task,
             action='updated',
+        ).exists())
+        self.assertTrue(Notification.objects.filter(
+            recipient=self.member,
+            event_type='task_status_changed',
+            data__task_id=str(task.id),
         ).exists())
 
     def test_task_due_date_cannot_precede_start_date(self):
@@ -261,6 +272,11 @@ class TaskManagementAPITests(APITestCase):
         self.assertTrue(TaskAssignee.objects.filter(
             task=task,
             user=self.member,
+        ).exists())
+        self.assertTrue(Notification.objects.filter(
+            recipient=self.member,
+            organization=self.organization,
+            event_type='task_assigned',
         ).exists())
 
         remove_response = self.client.delete(

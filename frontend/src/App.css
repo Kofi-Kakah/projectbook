@@ -173,3 +173,51 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
+.realtime-notification-stack {
+  position: fixed;
+  z-index: 1000;
+  top: 1rem;
+  right: 1rem;
+  display: grid;
+  width: min(24rem, calc(100vw - 2rem));
+  gap: 0.75rem;
+}
+
+.realtime-notification {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem;
+  color: var(--color-text, #f8fafc);
+  animation: notification-enter 180ms ease-out;
+}
+
+.realtime-notification strong {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.realtime-notification p {
+  margin: 0;
+  color: var(--color-muted, #a8b3c4);
+  font-size: 0.875rem;
+}
+
+.realtime-notification button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+@keyframes notification-enter {
+  from { opacity: 0; transform: translateY(-0.5rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .realtime-notification { animation: none; }
+}

@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.activity.models import Activity
+from apps.notifications.models import Notification
 from apps.organizations.models import Organization, OrganizationMember
 from apps.projects.models import Project, ProjectMember
 from apps.tasks.models import Task
@@ -91,6 +92,11 @@ class CommentAPITests(APITestCase):
             target_id=task_response.data['id'],
             action='comment_created',
         ).exists())
+        self.assertTrue(Notification.objects.filter(
+            recipient=self.member,
+            event_type='comment_created',
+            data__comment_id=project_response.data['id'],
+        ).exists())
 
         project_list = self.client.get(
             f'/api/v1/comments/projects/{self.project.id}/comments/'
@@ -119,6 +125,12 @@ class CommentAPITests(APITestCase):
                 user=self.member,
             ).exists()
         )
+        self.assertTrue(Notification.objects.filter(
+            recipient=self.member,
+            organization=self.organization,
+            event_type='comment_mention',
+            data__comment_id=str(comment.id),
+        ).exists())
 
         self.client.force_authenticate(user=self.owner)
         update_response = self.client.patch(

@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.views import enforce_csrf
+from apps.notifications.services import notify_task_status_changed
 from apps.organizations.permissions import require_member
 from apps.projects.models import Project
 
@@ -236,6 +237,7 @@ class TaskMoveView(APIView):
                         },
                     },
                 )
+                notify_task_status_changed(task, request.user, old_status)
 
         task = Task.objects.prefetch_related('assignees__user').get(pk=task.pk)
         return Response(TaskSerializer(task, context={'request': request}).data)

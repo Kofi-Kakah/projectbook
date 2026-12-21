@@ -23,10 +23,108 @@ import { AccountSettingsPage } from './features/auth/AccountSettingsPage'
 import { PasswordResetPage } from './features/auth/PasswordResetPage'
 import { VerifyEmailPage } from './features/auth/VerifyEmailPage'
 import { logout } from './services/auth'
+import { apiClient } from './services/api.ts'
 import { listOrganizations } from './services/organizations'
 import { useAuthStore } from './stores/authStore'
 import type { Organization } from './types/organization'
 import './App.css'
+
+interface RealtimeNotification {
+  id: string
+  title: string
+  message: string
+  event_type: string
+}
+
+function RealtimeNotifications({ accessToken }: { accessToken: string | null }) {
+  const [items, setItems] = useState<RealtimeNotification[]>([])
+
+  useEffect(() => {
+    if (!accessToken) {
+      return
+    }
+
+    let active = true
+    let socket: WebSocket | undefined
+    let reconnectTimer: number | undefined
+    let reconnectAttempts = 0
+    const websocketBase = import.meta.env.VITE_WS_URL ?? 'ws://localhost:8000'
+    const websocketUrl = `${websocketBase.replace(/\/$/, '')}/ws/notifications/`
+
+    function addNotification(notification: RealtimeNotification) {
+      setItems((current) => [notification, ...current].slice(0, 3))
+    }
+
+    function connect() {
+      if (!active) return
+      socket = new WebSocket(websocketUrl, [`jwt.${accessToken}`])
+      socket.onopen = () => {
+        reconnectAttempts = 0
+      }
+      socket.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data) as {
+            type: string
+            notifications?: RealtimeNotification[]
+            notification?: RealtimeNotification
+          }
+          if (payload.type === 'notifications.unread') {
+            payload.notifications?.slice(0, 3).forEach(addNotification)
+          } else if (
+            payload.type === 'notification.created' && payload.notification
+          ) {
+            addNotification(payload.notification)
+          }
+        } catch {
+          // Ignore malformed frames and keep the socket available.
+        }
+      }
+      socket.onclose = (event) => {
+        if (!active) return
+        if (event.code === 4401) {
+          apiClient
+            .post<{ access: string }>('/auth/token/refresh/', {})
+            .then((response) => {
+              useAuthStore.setState({ accessToken: response.data.access })
+            })
+            .catch(() => useAuthStore.getState().clearSession())
+          return
+        }
+        const delay = Math.min(1000 * 2 ** reconnectAttempts, 30000)
+        reconnectAttempts += 1
+        reconnectTimer = window.setTimeout(connect, delay)
+      }
+    }
+
+    connect()
+    return () => {
+      active = false
+      if (reconnectTimer) window.clearTimeout(reconnectTimer)
+      socket?.close()
+    }
+  }, [accessToken])
+
+  return (
+    <div className="realtime-notification-stack" aria-live="polite">
+      {items.map((notification) => (
+        <article className="realtime-notification glass-panel" key={notification.id}>
+          <div>
+            <strong>{notification.title}</strong>
+            <p>{notification.message}</p>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setItems((current) =>
+              current.filter((item) => item.id !== notification.id))}
+          >
+            ×
+          </button>
+        </article>
+      ))}
+    </div>
+  )
+}
 
 function AuthenticatedHome() {
   const location = useLocation()
@@ -150,8 +248,14 @@ function AuthenticatedHome() {
 }
 
 function App() {
+  const accessToken = useAuthStore((state) => state.accessToken)
+
   return (
     <BrowserRouter>
+      <RealtimeNotifications
+        key={accessToken ?? 'signed-out'}
+        accessToken={accessToken}
+      />
       <Routes>
         <Route path="/" element={<AuthenticatedHome />} />
         <Route path="/login" element={<AuthPage mode="login" />} />

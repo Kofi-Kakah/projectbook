@@ -2,8 +2,11 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework import serializers
 
+from apps.notifications.services import create_notification
 from apps.organizations.models import OrganizationMember
+from apps.projects.models import ProjectMember
 from apps.projects.permissions import require_project_access
+from apps.tasks.models import TaskAssignee
 
 from .models import Comment, CommentMention
 
@@ -84,6 +87,56 @@ class CommentSerializer(serializers.ModelSerializer):
             CommentMention(comment=comment, user_id=user_id)
             for user_id in mention_ids
         ])
+        if comment.task_id:
+            recipient_ids = TaskAssignee.objects.filter(
+                task=comment.task,
+                user__organization_memberships__organization=(
+                    comment.project.organization
+                ),
+            ).exclude(
+                user_id=comment.author_id,
+            ).values_list('user_id', flat=True)
+        else:
+            recipient_ids = ProjectMember.objects.filter(
+                project=comment.project,
+                user__organization_memberships__organization=(
+                    comment.project.organization
+                ),
+            ).exclude(
+                user_id=comment.author_id,
+            ).values_list('user_id', flat=True)
+        for user_id in set(recipient_ids) - set(mention_ids):
+            create_notification(
+                organization=comment.project.organization,
+                recipient_id=user_id,
+                event_type='comment_created',
+                title='New comment',
+                message=(
+                    f'{comment.author.username} commented on '
+                    f'{comment.task.key if comment.task_id else comment.project.key}.'
+                ),
+                data={
+                    'comment_id': str(comment.id),
+                    'project_id': str(comment.project_id),
+                    'task_id': str(comment.task_id) if comment.task_id else None,
+                },
+            )
+        for user_id in mention_ids:
+            create_notification(
+                organization=comment.project.organization,
+                recipient_id=user_id,
+                event_type='comment_mention',
+                title='You were mentioned',
+                message=(
+                    f'{comment.author.username} mentioned you in a '
+                    f'{"task" if comment.task_id else "project"} comment.'
+                ),
+                data={
+                    'comment_id': str(comment.id),
+                    'project_id': str(comment.project_id),
+                    'task_id': str(comment.task_id) if comment.task_id else None,
+                },
+            )
         return comment
 
     @transaction.atomic
@@ -100,4 +153,23 @@ class CommentSerializer(serializers.ModelSerializer):
                 for user_id in mention_ids
                 if user_id not in existing_ids
             ])
+            for user_id in set(mention_ids) - existing_ids:
+                create_notification(
+                    organization=instance.project.organization,
+                    recipient_id=user_id,
+                    event_type='comment_mention',
+                    title='You were mentioned',
+                    message=(
+                    f'{getattr(instance.author, "username", "Someone")} '
+                    'mentioned you in a '
+                        f'{"task" if instance.task_id else "project"} comment.'
+                    ),
+                    data={
+                        'comment_id': str(instance.id),
+                        'project_id': str(instance.project_id),
+                        'task_id': (
+                            str(instance.task_id) if instance.task_id else None
+                        ),
+                    },
+                )
         return instance

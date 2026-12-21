@@ -126,6 +126,15 @@ operations write feed entries directly. Organization-level file events have
 no project or task link and are visible to organization members; project
 entries are filtered by project access.
 
+## Notifications
+
+`apps.notifications.Notification` stores a notification for one user in one
+organization. It includes an event type, short title/message, structured
+navigation data, and nullable read timestamp. An index supports each user's
+unread notifications ordered by creation time. WebSocket delivery is scoped
+to the recipient's user group; the consumer filters unread organization
+notifications against current membership.
+
 ## Custom user model
 
 `apps.accounts.User` is the application-wide authentication user model.

@@ -4,6 +4,11 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework import serializers
 
+from apps.notifications.services import (
+    create_notification,
+    notify_task_status_changed,
+)
+from apps.organizations.models import OrganizationMember
 from apps.organizations.permissions import require_member
 from apps.projects.permissions import (
     get_project_or_404,
@@ -67,6 +72,13 @@ class TaskAssigneeCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 'Task assignees must be project members.'
             )
+        if not OrganizationMember.objects.filter(
+            organization=task.project.organization,
+            user=user,
+        ).exists():
+            raise serializers.ValidationError(
+                'Task assignees must belong to the project organization.'
+            )
         if TaskAssignee.objects.filter(task=task, user=user).exists():
             raise serializers.ValidationError(
                 'This user is already assigned to the task.'
@@ -86,6 +98,17 @@ class TaskAssigneeCreateSerializer(serializers.Serializer):
                 actor=self.context['request'].user,
                 action='assignee_added',
                 changes={'user_id': str(assignee.user_id)},
+            )
+            create_notification(
+                organization=self.context['task'].project.organization,
+                recipient=assignee.user,
+                event_type='task_assigned',
+                title='Task assigned to you',
+                message=f'You were assigned to {self.context["task"].key}.',
+                data={
+                    'task_id': str(self.context['task'].id),
+                    'project_id': str(self.context['task'].project_id),
+                },
             )
         return assignee
 
@@ -391,6 +414,11 @@ class TaskSerializer(serializers.ModelSerializer):
                     action='updated',
                     changes=changes,
                 )
+            notify_task_status_changed(
+                task,
+                self.context['request'].user,
+                previous_status,
+            )
         return task
 
 

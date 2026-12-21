@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -6,6 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.notifications.services import create_notification
 from apps.organizations.permissions import (
     get_organization_or_404,
     require_management,
@@ -19,6 +21,8 @@ from .serializers import (
     OrganizationInvitationCreateSerializer,
     OrganizationInvitationSerializer,
 )
+
+User = get_user_model()
 
 
 class OrganizationInvitationListCreateView(ListAPIView):
@@ -49,6 +53,21 @@ class OrganizationInvitationListCreateView(ListAPIView):
         )
         serializer.is_valid(raise_exception=True)
         invitation = serializer.save()
+        recipient = User.objects.filter(
+            email__iexact=invitation.email,
+            is_active=True,
+        ).first()
+        if recipient:
+            create_notification(
+                organization=invitation.organization,
+                recipient=recipient,
+                event_type='organization_invitation',
+                title='Organization invitation',
+                message=(
+                    f'You were invited to join {invitation.organization.name}.'
+                ),
+                data={'invitation_id': str(invitation.id)},
+            )
         return Response(
             OrganizationInvitationSerializer(
                 invitation,
