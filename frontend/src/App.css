@@ -14,6 +14,16 @@
   padding: 2rem;
 }
 
+.admin-card { width: min(100%, 920px); }
+.admin-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 0.8rem; }
+.admin-stat { padding: 1rem; display: grid; gap: 0.5rem; }
+.admin-stat span { color: var(--color-muted); font-size: 0.85rem; }
+.admin-stat strong { font-size: 1.35rem; }
+.admin-breakdowns { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1rem; margin-top: 1.5rem; }
+.admin-breakdowns section { padding: 1rem; border: 1px solid var(--glass-border); border-radius: 12px; background: var(--color-surface); }
+.admin-breakdowns h2 { font-size: 1rem; margin: 0 0 0.75rem; text-transform: capitalize; }
+.admin-breakdowns p { display: flex; justify-content: space-between; gap: 1rem; margin: 0.5rem 0; text-transform: capitalize; }
+
 .auth-brand {
   display: flex;
   align-items: center;

@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react'
 import { AuthPage } from './features/auth/AuthPage'
 import { OrganizationCreatePage } from './features/organizations/OrganizationCreatePage'
 import { OrganizationSettingsPage } from './features/organizations/OrganizationSettingsPage'
+import { OrganizationAdminPage } from './features/organizations/OrganizationAdminPage'
 import { ProjectCreatePage } from './features/projects/ProjectCreatePage'
 import { ProjectDetailPage } from './features/projects/ProjectDetailPage'
 import { TaskCreatePage } from './features/tasks/TaskCreatePage'
@@ -273,6 +274,10 @@ function App() {
         <Route
           path="/organizations/:organizationId/settings"
           element={<OrganizationSettingsPage />}
+        />
+        <Route
+          path="/organizations/:organizationId/admin"
+          element={<OrganizationAdminPage />}
         />
         <Route
           path="/organizations/:organizationId/projects"

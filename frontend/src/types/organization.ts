@@ -23,6 +23,13 @@ export interface OrganizationSettingsPayload {
   timezone: string
 }
 
+export interface OrganizationAdminOverview {
+  members: { total: number; by_role: Record<string, number>; pending_invitations: number }
+  projects: { total: number; by_status: Record<string, number> }
+  tasks: { total: number; by_status: Record<string, number> }
+  storage: { files: number; bytes_used: number }
+}
+
 export type OrganizationRole =
   | 'owner'
   | 'admin'

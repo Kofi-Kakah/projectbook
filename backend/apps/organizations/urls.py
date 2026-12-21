@@ -5,6 +5,7 @@ from apps.invitations.views import (
     OrganizationInvitationListCreateView,
     OrganizationInvitationRevokeView,
 )
+from apps.admin_tools.views import OrganizationAdminOverviewView
 
 from .views import (
     OrganizationCreateView,
@@ -17,6 +18,11 @@ from .views import (
 )
 
 urlpatterns = [
+    path(
+        '<uuid:organization_id>/admin/overview/',
+        OrganizationAdminOverviewView.as_view(),
+        name='organization-admin-overview',
+    ),
     path('', OrganizationListView.as_view(), name='organization-list'),
     path('create/', OrganizationCreateView.as_view(), name='organization-create'),
     path(

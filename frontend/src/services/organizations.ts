@@ -7,7 +7,17 @@ import type {
   OrganizationMember,
   OrganizationInvitation,
   OrganizationRole,
+  OrganizationAdminOverview,
 } from '../types/organization'
+
+export async function getOrganizationAdminOverview(
+  organizationId: string,
+): Promise<OrganizationAdminOverview> {
+  const response = await apiClient.get<OrganizationAdminOverview>(
+    `/organizations/${organizationId}/admin/overview/`,
+  )
+  return response.data
+}
 
 export async function createOrganization(
   payload: OrganizationCreatePayload,
